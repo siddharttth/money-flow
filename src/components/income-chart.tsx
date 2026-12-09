@@ -108,7 +108,7 @@ export function IncomeChart({
       .map((s) => ({ id: s.categoryId, name: s.name, color: s.color, minor: s.series[at]?.totalMinor ?? 0 }))
       .filter((s) => s.minor > 0);
     const sum = segs.reduce((t, s) => t + s.minor, 0);
-    if (m.totalMinor > sum) segs.push({ id: 'other', name: 'Other', color: '#6b7280', minor: m.totalMinor - sum });
+    if (m.totalMinor > sum) segs.push({ id: 'other', name: 'Other', color: 'var(--text-muted)', minor: m.totalMinor - sum });
     return { month: m.month, total: m.totalMinor, segs, isCurrent: m.month === current };
   });
 
@@ -129,7 +129,7 @@ export function IncomeChart({
   /* ---- the layers ---- */
   const layerDefs = [
     ...order.map((s) => ({ id: s.categoryId, name: s.name, color: s.color })),
-    { id: 'other', name: 'Other', color: '#6b7280' },
+    { id: 'other', name: 'Other', color: 'var(--text-muted)' },
   ].filter((l) => cols.some((c) => c.segs.some((g) => g.id === l.id)));
 
   const valueAt = (id: string, i: number) => cols[i].segs.find((g) => g.id === id)?.minor ?? 0;

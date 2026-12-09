@@ -7,6 +7,7 @@ import { api } from '@/lib/client';
 import { Modal } from './ui';
 import { useToast, type ToastAction } from './toast';
 import { Logo } from './logo';
+import { UserAvatar } from './user-avatar';
 import { InspectorProvider } from './inspector';
 import { CommandPalette } from './command-palette';
 import { AddTransaction } from './add-transaction';
@@ -230,13 +231,7 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
               </button>
 
               <div className="flex items-center gap-2">
-                <span
-                  className="w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-bold"
-                  style={{ background: 'var(--brass)', color: 'var(--on-brass)' }}
-                  title={user.name}
-                >
-                  {user.name.slice(0, 1).toUpperCase()}
-                </span>
+                <UserAvatar name={user.name} size={36} />
               </div>
             </header>
 

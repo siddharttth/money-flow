@@ -41,7 +41,7 @@ function statusOf(f: Fund): Status {
     ? { text: `${formatINR(f.paceDeltaMinor, { compact: true })} ahead`, tone: 'good' }
     : { text: `${formatINR(-f.paceDeltaMinor, { compact: true })} behind`, tone: 'warn' };
 }
-const TONE = { good: 'var(--credit)', warn: 'var(--amber, #e0a458)', quiet: 'var(--text-muted)' } as const;
+const TONE = { good: 'var(--credit)', warn: 'var(--amber, #e8b04a)', quiet: 'var(--text-muted)' } as const;
 
 type Mode = 'closed' | 'stack' | 'card';
 

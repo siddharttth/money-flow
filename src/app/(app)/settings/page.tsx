@@ -11,6 +11,7 @@ import { CategoryIcon, Icon, ICON_KEYS, PersonMark, resolveIcon } from '@/compon
 import { PALETTE } from '@/lib/defaults';
 import { ImagePicker } from '@/components/image-upload';
 import { IncomeSourceModal } from '@/components/income-source-modal';
+import { UserAvatar } from '@/components/user-avatar';
 import { GoalModal } from '@/components/goal-modal';
 
 type CategoryRow = Category & {
@@ -119,12 +120,7 @@ export default function SettingsPage() {
         <div className="flex flex-col gap-3 lg:h-[calc(100dvh-18.75rem)] lg:min-h-[36rem]">
           <Panel title="Account" index={0} compact className="shrink-0">
             <div className="flex items-center gap-4 px-5 pb-4">
-              <span
-                className="w-14 h-14 rounded-full flex items-center justify-center text-[22px] font-bold shrink-0"
-                style={{ background: 'var(--brass)', color: 'var(--on-brass)' }}
-              >
-                {name.slice(0, 1).toUpperCase() || '·'}
-              </span>
+              <UserAvatar name={name || '·'} size={56} />
               <div className="min-w-0">
                 <p className="text-[16px] font-semibold truncate leading-tight">{name || '—'}</p>
                 <p className="muted text-[13px] truncate">{me.data?.user.email ?? '—'}</p>
