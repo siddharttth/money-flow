@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Modal } from './ui';
 
 /*
  * PICTURES FOR PEOPLE AND CATEGORIES
@@ -15,6 +16,28 @@ import { useRef, useState, type ReactNode } from 'react';
 
 const SIZE = 160;
 const MAX_INPUT_BYTES = 12 * 1024 * 1024;
+
+/** Throws a plain-language error unless the file is something we can use as a photo. */
+export function checkImageFile(file: File) {
+  if (!/^image\/(png|jpe?g|webp|gif|heic|heif|avif)$/i.test(file.type)) {
+    throw new Error('Choose a PNG, JPEG or WebP image');
+  }
+  if (file.size > MAX_INPUT_BYTES) throw new Error('That image is too large');
+}
+
+/** Draws a chosen square of an image at 160px and returns it as a WebP (JPEG where unsupported) data URL. */
+function renderSquare(img: CanvasImageSource, sx: number, sy: number, side: number): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not process the image');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, sx, sy, side, side, 0, 0, SIZE, SIZE);
+  let url = canvas.toDataURL('image/webp', 0.85);
+  if (!url.startsWith('data:image/webp')) url = canvas.toDataURL('image/jpeg', 0.85);
+  return url;
+}
 
 /** Crops to a centred square, scales to 160px, returns a WebP (JPEG where unsupported) data URL. */
 export async function fileToAvatar(file: File): Promise<string> {
@@ -76,16 +99,18 @@ export function ImagePicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function pick(file: File | undefined) {
+  const [cropFile, setCropFile] = useState<File | null>(null);
+
+  /* Choosing a photo opens the cropper; only its result is handed on. */
+  function pick(file: File | undefined) {
     if (!file) return;
-    setBusy(true);
     setError(null);
     try {
-      onChange(await fileToAvatar(file));
+      checkImageFile(file);
+      setCropFile(file);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not use that image');
     } finally {
-      setBusy(false);
       if (input.current) input.current.value = '';
     }
   }
@@ -143,8 +168,209 @@ export function ImagePicker({
         accept="image/png,image/jpeg,image/webp"
         className="sr-only"
         tabIndex={-1}
-        onChange={(e) => void pick(e.target.files?.[0])}
+        onChange={(e) => pick(e.target.files?.[0])}
+      />
+      <PhotoCropper
+        file={cropFile}
+        shape={rounded === 'full' ? 'round' : 'square'}
+        onCancel={() => setCropFile(null)}
+        onApply={(url) => {
+          onChange(url);
+          setCropFile(null);
+        }}
       />
     </div>
+  );
+}
+
+
+/**
+ * Choose which part of a photo to keep. The photo sits under a circle (or a
+ * rounded square, for categories): drag it to move, pinch, scroll or use the
+ * slider to zoom. What is inside the shape is what is saved, at 160px.
+ */
+export function PhotoCropper({
+  file,
+  shape,
+  onCancel,
+  onApply,
+}: {
+  file: File | null;
+  shape: 'round' | 'square';
+  onCancel: () => void;
+  onApply: (dataUrl: string) => void;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [pos, setPos] = useState({ x: 0, y: 0 });
+  const [error, setError] = useState<string | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d: number; z: number } | null>(null);
+  const V = useRef(Math.min(288, typeof window === 'undefined' ? 288 : window.innerWidth - 80)).current;
+
+  useEffect(() => {
+    setImg(null);
+    setError(null);
+    if (!file) {
+      setUrl(null);
+      return;
+    }
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    const el = new Image();
+    el.onload = () => {
+      const s0 = Math.max(V / el.naturalWidth, V / el.naturalHeight);
+      setZoom(1);
+      setPos({ x: (V - el.naturalWidth * s0) / 2, y: (V - el.naturalHeight * s0) / 2 });
+      setImg(el);
+    };
+    el.onerror = () => setError('That image could not be read');
+    el.src = u;
+    return () => URL.revokeObjectURL(u);
+  }, [file, V]);
+
+  const base = img ? Math.max(V / img.naturalWidth, V / img.naturalHeight) : 1;
+  const scale = base * zoom;
+
+  /* The photo always covers the whole frame; it can be moved but never off it. */
+  const clamp = (x: number, y: number, s: number) => {
+    if (!img) return { x, y };
+    return {
+      x: Math.min(0, Math.max(V - img.naturalWidth * s, x)),
+      y: Math.min(0, Math.max(V - img.naturalHeight * s, y)),
+    };
+  };
+
+  /* Zooming holds the centre of the frame still. */
+  function setZoomAround(next: number) {
+    if (!img) return;
+    const z = Math.min(4, Math.max(1, next));
+    const sOld = base * zoom;
+    const sNew = base * z;
+    const cx = (V / 2 - pos.x) / sOld;
+    const cy = (V / 2 - pos.y) / sOld;
+    setZoom(z);
+    setPos(clamp(V / 2 - cx * sNew, V / 2 - cy * sNew, sNew));
+  }
+
+  function apply() {
+    if (!img) return;
+    try {
+      const side = V / scale;
+      onApply(renderSquare(img, -pos.x / scale, -pos.y / scale, side));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not use that image');
+    }
+  }
+
+  return (
+    <Modal open={!!file} onClose={onCancel} title="Crop photo">
+      <div className="space-y-5">
+        <div
+          className="crop-frame"
+          style={{ width: V, height: V, touchAction: 'none' }}
+          onPointerDown={(e) => {
+            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+            pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (pointers.current.size === 2) {
+              const [a, b] = [...pointers.current.values()];
+              pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoom };
+            }
+          }}
+          onPointerMove={(e) => {
+            const p = pointers.current.get(e.pointerId);
+            if (!p || !img) return;
+            if (pointers.current.size === 2 && pinch.current) {
+              pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+              const [a, b] = [...pointers.current.values()];
+              setZoomAround(pinch.current.z * (Math.hypot(a.x - b.x, a.y - b.y) / pinch.current.d));
+              return;
+            }
+            const dx = e.clientX - p.x;
+            const dy = e.clientY - p.y;
+            pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            setPos((cur) => clamp(cur.x + dx, cur.y + dy, scale));
+          }}
+          onPointerUp={(e) => {
+            pointers.current.delete(e.pointerId);
+            pinch.current = null;
+          }}
+          onPointerCancel={(e) => {
+            pointers.current.delete(e.pointerId);
+            pinch.current = null;
+          }}
+          onWheel={(e) => setZoomAround(zoom * Math.exp(-e.deltaY * 0.0016))}
+        >
+          {img && url && (
+            // eslint-disable-next-line @next/next/no-img-element -- a local preview, not a served asset
+            <img
+              src={url}
+              alt=""
+              draggable={false}
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                width: img.naturalWidth,
+                height: img.naturalHeight,
+                maxWidth: 'none',
+                transformOrigin: '0 0',
+                transform: `translate(${pos.x}px, ${pos.y}px) scale(${scale})`,
+                userSelect: 'none',
+              }}
+            />
+          )}
+          {!img && !error && <span className="muted text-[13px] absolute inset-0 flex items-center justify-center">Loading…</span>}
+          {/* What is inside the shape is what is kept. */}
+          <span className="crop-hole" data-shape={shape} aria-hidden />
+        </div>
+
+        <div>
+          <label className="label" htmlFor="crop-zoom">
+            Zoom
+          </label>
+          <input
+            id="crop-zoom"
+            type="range"
+            min={1}
+            max={4}
+            step={0.01}
+            value={zoom}
+            onChange={(e) => setZoomAround(Number(e.target.value))}
+            className="crop-range"
+            disabled={!img}
+          />
+          <p className="muted text-[12px] mt-2">Drag to move · pinch or scroll to zoom</p>
+        </div>
+
+        {error && (
+          <p className="text-sm" style={{ color: 'var(--danger)' }} role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="sheet-actions">
+          <button type="button" className="btn btn-ghost shrink-0" onClick={onCancel}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost shrink-0"
+            disabled={!img}
+            onClick={() => {
+              if (!img) return;
+              setZoom(1);
+              setPos({ x: (V - img.naturalWidth * base) / 2, y: (V - img.naturalHeight * base) / 2 });
+            }}
+          >
+            Reset
+          </button>
+          <button type="button" className="btn btn-primary flex-1" disabled={!img} onClick={apply}>
+            Use photo
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

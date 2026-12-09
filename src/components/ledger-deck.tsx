@@ -49,6 +49,7 @@ export function PullCard({
   onNext,
   onRefresh,
   refreshing,
+  face: faceClass = 'deck-face',
 }: {
   children: ReactNode;
   canNext: boolean;
@@ -56,6 +57,8 @@ export function PullCard({
   onNext: () => void;
   onRefresh: () => Promise<void> | void;
   refreshing?: boolean;
+  /** The face's class: the metal card by default, or the Income page's payslip. */
+  face?: string;
 }) {
   const reduced = useReducedMotion();
   const wrap = useRef<HTMLDivElement>(null);
@@ -177,7 +180,7 @@ export function PullCard({
         onPointerCancel={up}
         onPointerLeave={leave}
       >
-        <div ref={face} className="deck-face" data-sweep={sweep || undefined}>
+        <div ref={face} className={faceClass} data-sweep={sweep || undefined}>
           {children}
         </div>
       </div>

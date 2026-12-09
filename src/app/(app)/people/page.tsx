@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import useSWR, { useSWRConfig } from 'swr';
 import { api, RequestError } from '@/lib/client';
@@ -9,25 +9,24 @@ import { formatINR } from '@/lib/money';
 import type { Person, PersonStat } from '@/lib/types';
 import {
   Card,
-  CardStrip,
   EmptyState,
   ErrorState,
-  HeroFigure,
   ListSkeleton,
   Modal,
-  Money,
-  PageHeader,
   Segmented,
-  StatStrip,
+  SectionHead,
 } from '@/components/ui';
-import { MonthPicker } from '@/components/month-picker';
-import { ShareBar } from '@/components/graph';
+import { BalanceHero } from '@/components/people-hero';
+import { IouChits, type Chit } from '@/components/people-iou';
+import { PeopleOrbit } from '@/components/people-orbit';
+import { RemindSheet, type RemindTarget } from '@/components/remind-sheet';
+import { daysSince, type PeopleRow } from '@/lib/people-view';
 import { LedgerForm } from '@/components/ledger-form';
 import { useShell } from '@/components/app-shell';
 import { useInspector } from '@/components/inspector';
 import { NavIcon, PersonMark } from '@/components/icons';
 import { PALETTE } from '@/lib/defaults';
-import { CountDownToZero, CountMoney, useFreshKeys, useJustCleared, useMotionOk, usePulseOnChange } from '@/components/motion';
+import { useFreshKeys, useJustCleared } from '@/components/motion';
 
 /**
  * People and Peers were two screens for one entity — a contact you spend with
@@ -40,7 +39,15 @@ import { CountDownToZero, CountMoney, useFreshKeys, useJustCleared, useMotionOk,
  */
 
 type PeerSummary = {
-  balances: { personId: string; name: string; color: string; balanceMinor: number; entryCount: number }[];
+  balances: {
+    personId: string;
+    name: string;
+    color: string;
+    balanceMinor: number;
+    entryCount: number;
+    openSince: string | null;
+    lastEntryDate: string | null;
+  }[];
   owedToMeMinor: number;
   owedByMeMinor: number;
   netMinor: number;
@@ -68,7 +75,7 @@ function PeopleHub() {
   const { openPerson } = useInspector();
   const { mutate } = useSWRConfig();
 
-  const [month, setMonth] = useState(currentMonth());
+  const [month] = useState(currentMonth());
   const [filter, setFilter] = useState<Filter>('all');
   const [ledgerFor, setLedgerFor] = useState<null | {
     direction: 'out' | 'in';
@@ -78,33 +85,76 @@ function PeopleHub() {
     name?: string;
   }>(params.get('settle') ? { direction: 'in', personId: params.get('settle')!, settleMinor: 0 } : null);
   const [addingPerson, setAddingPerson] = useState(false);
+  const [remind, setRemind] = useState<RemindTarget | null>(null);
+  const [printingId, setPrintingId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<null | { id: string; name: string; busy: boolean }>(null);
 
   const people = useSWR<{ items: Person[] }>('/api/people');
   const stats = useSWR<{ people: PersonStat[]; grandTotalMinor: number }>(`/api/analytics/people?month=${month}`);
   const peers = useSWR<PeerSummary>('/api/ledger');
 
-  const rows = useMemo(() => {
-    const spendById = new Map((stats.data?.people ?? []).map((s) => [s.personId, s]));
+  /* Everyone, joined: who they are, what you share, what is open, and since when. */
+  const everyone: PeopleRow[] = useMemo(() => {
+    const spendById = new Map((stats.data?.people ?? []).map((x) => [x.personId, x]));
     const balById = new Map((peers.data?.balances ?? []).map((b) => [b.personId, b]));
-    const all = (people.data?.items ?? []).map((p) => ({
+    return (people.data?.items ?? []).map((p) => ({
       person: p,
       spendMinor: spendById.get(p.id)?.totalMinor ?? 0,
       count: spendById.get(p.id)?.count ?? 0,
       balanceMinor: balById.get(p.id)?.balanceMinor ?? 0,
+      openSince: balById.get(p.id)?.openSince ?? null,
+      lastEntryDate: balById.get(p.id)?.lastEntryDate ?? null,
     }));
-    const filtered =
-      filter === 'debt'
-        ? all.filter((r) => r.balanceMinor !== 0)
-        : filter === 'spend'
-          ? all.filter((r) => r.spendMinor > 0)
-          : all;
-    return filtered.sort((a, b) =>
-      filter === 'debt' ? Math.abs(b.balanceMinor) - Math.abs(a.balanceMinor) : b.spendMinor - a.spendMinor,
-    );
-  }, [people.data, stats.data, peers.data, filter]);
+  }, [people.data, stats.data, peers.data]);
 
-  const maxSpend = Math.max(1, ...rows.map((r) => r.spendMinor));
+  /* What is open comes first, biggest first; then who you share most with. */
+  const rows = useMemo(() => {
+    const ordered = [...everyone].sort(
+      (a, b) =>
+        Number(b.balanceMinor !== 0) - Number(a.balanceMinor !== 0) ||
+        Math.abs(b.balanceMinor) - Math.abs(a.balanceMinor) ||
+        b.spendMinor - a.spendMinor ||
+        a.person.name.localeCompare(b.person.name),
+    );
+    return filter === 'debt'
+      ? ordered.filter((r) => r.balanceMinor !== 0)
+      : filter === 'spend'
+        ? ordered.filter((r) => r.spendMinor > 0).sort((a, b) => b.spendMinor - a.spendMinor)
+        : ordered;
+  }, [everyone, filter]);
+
+  /* Stable, so the orbit's layout is only recomputed when the people change. */
+  const orbitRows = useMemo(() => rows.filter((r) => !r.person.isSelf), [rows]);
+
+  /* The bill to send them: this person's whole lending ledger as a PDF. */
+  async function printBill(row: PeopleRow) {
+    if (printingId) return;
+    setPrintingId(row.person.id);
+    try {
+      const [{ downloadLedgerBill }, ledger] = await Promise.all([
+        import('@/components/bill-pdf'),
+        api.get<{
+          outMinor: number;
+          inMinor: number;
+          balanceMinor: number;
+          entries: { id: string; direction: 'out' | 'in'; amountMinor: number; entryDate: string; note: string | null }[];
+        }>(`/api/ledger/person/${row.person.id}`),
+      ]);
+      await downloadLedgerBill({
+        name: row.person.name,
+        relationship: row.person.relationshipType,
+        balanceMinor: ledger.balanceMinor,
+        lentMinor: ledger.outMinor,
+        borrowedMinor: ledger.inMinor,
+        entries: ledger.entries,
+      });
+    } catch (err) {
+      console.error('Print bill failed', err);
+      toast('Could not prepare the bill', 'error');
+    } finally {
+      setPrintingId(null);
+    }
+  }
 
   async function removePerson() {
     if (!removing) return;
@@ -128,21 +178,6 @@ function PeopleHub() {
   const net = peers.data?.netMinor ?? 0;
   const owedToMe = peers.data?.owedToMeMinor ?? 0;
   const owedByMe = peers.data?.owedByMeMinor ?? 0;
-  /* Both sides of one bar, so the two are compared against the same scale. */
-  const receivableShare = owedToMe + owedByMe > 0 ? owedToMe / (owedToMe + owedByMe) : 0;
-
-  /* Counts run over EVERY person, not the filtered view — a tab reading
-     "Owing (2)" has to keep saying 2 while you are looking at Spending. */
-  const everyone = useMemo(() => {
-    const spendById = new Map((stats.data?.people ?? []).map((x) => [x.personId, x]));
-    const balById = new Map((peers.data?.balances ?? []).map((b) => [b.personId, b]));
-    return (people.data?.items ?? []).map((p) => ({
-      person: p,
-      spendMinor: spendById.get(p.id)?.totalMinor ?? 0,
-      count: spendById.get(p.id)?.count ?? 0,
-      balanceMinor: balById.get(p.id)?.balanceMinor ?? 0,
-    }));
-  }, [people.data, stats.data, peers.data]);
 
   const counts = {
     all: everyone.length,
@@ -169,7 +204,6 @@ function PeopleHub() {
    * on balances alone — they are not month-scoped, so stepping the month
    * picker can never flash a row.
    */
-  const netPulse = usePulseOnChange([net, owedToMe, owedByMe]);
   const moved = useFreshKeys(
     everyone.map((r) => `${r.person.id}:${r.balanceMinor}`),
     !!people.data && !!peers.data,
@@ -182,13 +216,58 @@ function PeopleHub() {
   );
   const movedPeople = new Set([...moved].map((k) => k.split(':')[0]).filter((id) => !cleared.has(id)));
 
+  /* The two pans of the see-saw, and the chits. */
+  const others = everyone.filter((r) => !r.person.isSelf);
+  const receivable = others
+    .filter((r) => r.balanceMinor > 0)
+    .sort((a, b) => b.balanceMinor - a.balanceMinor);
+  const payable = others
+    .filter((r) => r.balanceMinor < 0)
+    .sort((a, b) => a.balanceMinor - b.balanceMinor);
+  const me = everyone.find((r) => r.person.isSelf);
+
+  /* A chit that was just settled stays on the page long enough to be stamped. */
+  const lastOpen = useRef(new Map<string, PeopleRow>());
+  const openChits = [...receivable, ...payable].sort((a, b) => {
+    const ar = a.balanceMinor > 0 ? 1 : 0;
+    const br = b.balanceMinor > 0 ? 1 : 0;
+    if (ar !== br) return br - ar;
+    const sa = Math.abs(a.balanceMinor) * (1 + (daysSince(a.openSince) ?? 0) / 30);
+    const sb = Math.abs(b.balanceMinor) * (1 + (daysSince(b.openSince) ?? 0) / 30);
+    return sb - sa;
+  });
+  openChits.forEach((r) => lastOpen.current.set(r.person.id, r));
+  const chits: Chit[] = [
+    ...openChits.map((row) => ({ row })),
+    ...[...cleared.keys()]
+      .filter((id) => !openChits.some((r) => r.person.id === id) && lastOpen.current.has(id))
+      .map((id) => ({ row: lastOpen.current.get(id)!, settled: true })),
+  ];
+
+  const settleFor = (r: PeopleRow) =>
+    setLedgerFor({
+      direction: r.balanceMinor > 0 ? 'in' : 'out',
+      personId: r.person.id,
+      settleMinor: Math.abs(r.balanceMinor),
+      name: r.person.name,
+    });
+  const remindFor = (r: PeopleRow) =>
+    setRemind({
+      id: r.person.id,
+      name: r.person.name,
+      color: r.person.color,
+      image: r.person.image,
+      amountMinor: r.balanceMinor,
+      openSince: r.openSince,
+    });
+  /* The one action a card or bubble offers: nudge what is owed to you, settle what you owe. */
+  const act = (r: PeopleRow) => (r.balanceMinor > 0 ? remindFor(r) : settleFor(r));
+
   /* After every hook, so an error cannot change how many of them run. */
   if (people.error) return <ErrorState message={people.error.message} onRetry={() => people.mutate()} />;
 
   return (
-    <div className="space-y-5">
-      {/* Header. The subtitle names what the screen actually reconciles —
-          "Who it was with" alone reads as a contact list. */}
+    <div className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1.5">
@@ -204,177 +283,28 @@ function PeopleHub() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start lg:self-auto">
-          <MonthPicker month={month} onChange={setMonth} />
-          <button className="btn btn-primary shrink-0" onClick={() => setAddingPerson(true)}>
+        <div className="flex items-center gap-2 self-start lg:self-auto w-full lg:w-auto">
+          <button className="btn btn-primary shrink-0 max-sm:flex-1" onClick={() => setAddingPerson(true)}>
             <NavIcon name="plus" size={15} />
             Add person
           </button>
         </div>
       </div>
 
-      {/* NET EXPOSURE. One figure, the two sides it is made of, and the two
-          actions that change it. */}
-      <Card className={`!p-5 sm:!p-6 glow-card bloom-lg ${net < 0 ? 'bloom-danger' : ''}`} {...netPulse}>
-        <div className="relative grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_auto] gap-6 lg:gap-8 items-center">
-          <div>
-            <div className="flex items-center gap-2.5 mb-2">
-              <span className="label mb-0">Net exposure</span>
-              {net !== 0 && (
-                <span className={`badge ${net > 0 ? 'badge-good' : 'badge-up'}`}>
-                  {net > 0 ? 'Net receivable' : 'Net payable'}
-                </span>
-              )}
-            </div>
-            <p className="flex items-baseline gap-2 flex-wrap">
-              <span
-                className="num text-[2.4rem] sm:text-[2.6rem] font-bold leading-none tracking-tight"
-                style={net === 0 ? undefined : { color: net > 0 ? 'var(--credit)' : 'var(--rule-red)' }}
-              >
-                <CountMoney minor={Math.abs(net)} />
-              </span>
-              <span className="muted text-[13px]">
-                {net === 0 ? 'everything is settled' : net > 0 ? 'owed to you, on balance' : 'you owe, on balance'}
-              </span>
-            </p>
-            <p className="muted text-[12px] mt-2 leading-relaxed">
-              {openCount === 0
-                ? 'No open obligations either way.'
-                : `Across ${openCount} open ${openCount === 1 ? 'counterparty' : 'counterparties'}.`}
-            </p>
-          </div>
+      <BalanceHero
+        net={net}
+        receivable={{ rows: receivable, minor: owedToMe }}
+        payable={{ rows: payable, minor: owedByMe }}
+        onLend={() => setLedgerFor({ direction: 'out' })}
+        onBorrow={() => setLedgerFor({ direction: 'in' })}
+      />
 
-          {peers.data && (
-            <div className="min-w-0">
-              <div className="flex items-baseline justify-between gap-4 mb-2">
-                <span>
-                  <span className="micro block">They owe me</span>
-                  <span className="num text-[19px] font-bold" style={{ color: 'var(--credit)' }}>
-                    <CountMoney minor={owedToMe} />
-                  </span>
-                </span>
-                <span className="text-right">
-                  <span className="micro block">I owe</span>
-                  <span className="num text-[19px] font-bold" style={{ color: 'var(--rule-red)' }}>
-                    <CountMoney minor={owedByMe} />
-                  </span>
-                </span>
-              </div>
-              <TugBar
-                share={receivableShare}
-                square={owedToMe === 0 && owedByMe === 0}
-                ready={!peers.isValidating}
-              />
-              <div className="flex items-baseline justify-between gap-3 mt-2 text-[11px] muted">
-                {owedToMe === 0 && owedByMe === 0 ? (
-                  <span className="w-full text-center">All square, both ways</span>
-                ) : (
-                  <>
-                    <span>
-                      <span className="num">{formatINR(owedToMe)}</span> receivable (
-                      {Math.round(receivableShare * 100)}%)
-                    </span>
-                    <span>
-                      <span className="num">{formatINR(owedByMe)}</span> payable (
-                      {Math.round((1 - receivableShare) * 100)}%)
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* One line each, even at a phone's half-width — "I borrowed money"
-              wrapped to two and the pair came out different heights. */}
-          <div className="grid grid-cols-2 lg:grid-cols-1 gap-2 w-full lg:w-52 shrink-0">
-            <button
-              className="btn btn-ghost whitespace-nowrap max-sm:!px-3 max-sm:text-[13px]"
-              onClick={() => setLedgerFor({ direction: 'out' })}
-            >
-              ↗ I lent money
-            </button>
-            <button
-              className="btn btn-ghost whitespace-nowrap max-sm:!px-3 max-sm:text-[13px]"
-              onClick={() => setLedgerFor({ direction: 'in' })}
-            >
-              ↙ I borrowed money
-            </button>
-          </div>
-        </div>
-
-        {/* Three facts about the ledger as a whole. These were three more
-            cards at hero weight under the hero; they are its footer row, each
-            badge and note kept as the line under its figure. */}
-        <CardStrip pad="lg">
-          <StatStrip
-            bare
-            cols={3}
-            items={[
-              {
-                label: 'Active ledgers',
-                /* The open ones, listed. */
-                onClick: () => setFilter(filter === 'debt' ? 'all' : 'debt'),
-                active: filter === 'debt',
-                value: `${rows.length} ${rows.length === 1 ? 'contact' : 'contacts'}`,
-                icon: <NavIcon name="people" size={16} />,
-                sub: openCount > 0 ? `${openCount} outstanding` : 'all clear',
-                extra: (
-                  <p className="muted text-[11px] mt-0.5 truncate">
-                    {settledCount} fully balanced{openCount ? '' : ' — nothing outstanding'}
-                  </p>
-                ),
-              },
-              {
-                label: 'Most shared with',
-                onClick: topSharer ? () => openPerson(topSharer.person.id) : undefined,
-                minor: topSharer?.spendMinor ?? 0,
-                icon: <NavIcon name="analytics" size={16} />,
-                sub: topSharer
-                  ? `${topSharer.person.name} · ${topSharer.count} ${
-                      topSharer.count === 1 ? 'transaction' : 'transactions'
-                    }`
-                  : 'Tag someone on an expense to see this.',
-                extra: topSharer ? (
-                  <p className="muted text-[11px] mt-0.5 truncate">
-                    {Math.round(topSharer.share * 100)}% of spend
-                  </p>
-                ) : undefined,
-              },
-              biggestDebt
-                ? {
-                    label: 'Next settlement',
-                    /* The same sheet the row's Settle / Remind opens, with the
-                       same direction and amount — its confirm step intact. */
-                    onClick: () =>
-                      setLedgerFor({
-                        direction: biggestDebt.balanceMinor > 0 ? 'in' : 'out',
-                        personId: biggestDebt.person.id,
-                        settleMinor: Math.abs(biggestDebt.balanceMinor),
-                        name: biggestDebt.person.name,
-                      }),
-                    minor: Math.abs(biggestDebt.balanceMinor),
-                    tone: biggestDebt.balanceMinor < 0 ? 'var(--rule-red)' : 'var(--credit)',
-                    icon: <NavIcon name="target" size={16} />,
-                    sub: `${biggestDebt.person.name} · largest open`,
-                    extra: (
-                      <p className="muted text-[11px] mt-0.5 truncate">
-                        {biggestDebt.balanceMinor < 0
-                          ? 'You owe this one — settle to clear it.'
-                          : 'Owed to you — a nudge is one tap away.'}
-                      </p>
-                    ),
-                  }
-                : {
-                    label: 'Next settlement',
-                    value: '—',
-                    icon: <NavIcon name="target" size={16} />,
-                    sub: 'nothing due',
-                    extra: <p className="muted text-[11px] mt-0.5 truncate">Every balance is settled.</p>,
-                  },
-            ]}
-          />
-        </CardStrip>
-      </Card>
+      {chits.length > 0 && (
+        <section>
+          <SectionHead label={`Open IOUs · ${openCount}`} />
+          <IouChits chits={chits} onPrint={printBill} printingId={printingId} onSettle={settleFor} onOpen={openPerson} />
+        </section>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented
@@ -388,17 +318,17 @@ function PeopleHub() {
         />
       </div>
 
-      <div className="card overflow-hidden">
-        {!people.data ? (
-          <div className="p-4">
-            <ListSkeleton rows={6} />
-          </div>
-        ) : rows.length === 0 ? (
+      {!people.data ? (
+        <Card>
+          <ListSkeleton rows={6} />
+        </Card>
+      ) : rows.length === 0 ? (
+        <Card>
           <EmptyState
             title={filter === 'all' ? 'No people yet' : 'Nothing matches this filter'}
             hint={
               filter === 'all'
-                ? 'Add the people you spend with, and the ones who owe you, to see both on one row.'
+                ? 'Add the people you spend with, and the ones who owe you, to see both in one place.'
                 : 'Try “All”.'
             }
             action={
@@ -409,204 +339,10 @@ function PeopleHub() {
               ) : undefined
             }
           />
-        ) : (
-          <>
-            {/* Column headings earn their place only once there is a table. */}
-            <div
-              className="hidden sm:grid grid-cols-[minmax(0,1fr)_11rem_8rem_8rem] gap-4 px-4 py-2.5 border-b"
-              style={{ borderColor: 'var(--border)', background: 'var(--surface-2)' }}
-            >
-              <span className="micro">Contact</span>
-              <span className="micro">{monthLabel(month).split(' ')[0]} spend</span>
-              <span className="micro text-right">Balance</span>
-              <span className="micro text-right">Action</span>
-            </div>
-
-            <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>
-              {rows.map(({ person, spendMinor, count, balanceMinor }) => {
-                const owed = balanceMinor > 0;
-                const owing = balanceMinor < 0;
-                const state = owed ? 'credit' : owing ? 'debit' : undefined;
-                const share = maxSpend > 0 ? spendMinor / maxSpend : 0;
-                const shareOfMonth = grandSpend > 0 ? spendMinor / grandSpend : 0;
-
-                return (
-                  <li
-                    key={person.id}
-                    className={`row px-3.5 sm:px-4 py-3 ${
-                      cleared.has(person.id) ? 'cleared' : movedPeople.has(person.id) ? 'wash' : ''
-                    }`}
-                    onClick={() => openPerson(person.id)}
-                    /* A row with an open balance is tinted, so the two that
-                       need action are findable in a list of eight without
-                       reading a single figure. */
-                    style={
-                      state
-                        ? {
-                            background: `color-mix(in oklab, ${
-                              owed ? 'var(--credit)' : 'var(--rule-red)'
-                            } 6%, transparent)`,
-                          }
-                        : undefined
-                    }
-                  >
-                    <div className="sm:grid sm:grid-cols-[minmax(0,1fr)_11rem_8rem_8rem] sm:gap-4 sm:items-center">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <PersonMark name={person.name} color={person.color} size={38} state={state} image={person.image} />
-                        <div className="min-w-0 flex-1">
-                          <p className="text-[13.5px] font-semibold truncate flex items-center gap-2">
-                            <span className="truncate">{person.name}</span>
-                            {person.isSelf && <span className="badge badge-neutral">you</span>}
-                            {owing && <span className="badge badge-up">unsettled</span>}
-                            {owed && <span className="badge badge-good">receivable</span>}
-                          </p>
-                          <p className="muted text-[11px] capitalize mt-0.5 truncate">
-                            {person.relationshipType}
-                            {count > 0 && ` · ${count} ${count === 1 ? 'transaction' : 'transactions'}`}
-                          </p>
-                        </div>
-
-                        {!person.isSelf && (
-                          <button
-                            type="button"
-                            className="sm:hidden w-8 h-8 shrink-0 flex items-center justify-center rounded-full text-[15px] leading-none muted"
-                            aria-label={`Remove ${person.name}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRemoving({ id: person.id, name: person.name, busy: false });
-                            }}
-                          >
-                            ✕
-                          </button>
-                        )}
-                        {/* On a phone the balance rides up next to the name. */}
-                        <span className="sm:hidden shrink-0 text-right">
-                          <Money minor={spendMinor} className="text-[13.5px] font-semibold block" />
-                          {cleared.has(person.id) && (
-                            <CountDownToZero from={cleared.get(person.id)!} className="text-[11px] font-semibold" />
-                          )}
-                          {balanceMinor !== 0 && (
-                            <span
-                              className="num text-[11px] font-semibold"
-                              style={{ color: owed ? 'var(--credit)' : 'var(--rule-red)' }}
-                            >
-                              {owed ? '+' : '−'}
-                              {formatINR(Math.abs(balanceMinor))}
-                            </span>
-                          )}
-                        </span>
-                      </div>
-
-                      <div className="hidden sm:block">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <Money minor={spendMinor} className="text-[13px] font-semibold" />
-                          <span className="num text-[11px] muted">
-                            {shareOfMonth > 0 ? `${(shareOfMonth * 100).toFixed(1)}%` : '0%'}
-                          </span>
-                        </div>
-                        <div className="mt-1.5">
-                          <ShareBar
-                            share={share}
-                            color={person.isSelf ? 'var(--accent)' : 'var(--text-muted)'}
-                            height={4}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="hidden sm:block text-right">
-                        {cleared.has(person.id) ? (
-                          <>
-                            <CountDownToZero from={cleared.get(person.id)!} className="text-[14px] font-semibold block" />
-                            <span className="micro">balance cleared</span>
-                          </>
-                        ) : balanceMinor === 0 ? (
-                          <span className="num text-[13px] muted">—</span>
-                        ) : (
-                          <>
-                            <span
-                              className="num text-[14px] font-semibold block"
-                              style={{ color: owed ? 'var(--credit)' : 'var(--rule-red)' }}
-                            >
-                              {owed ? '+' : '−'}
-                              {formatINR(Math.abs(balanceMinor))}
-                            </span>
-                            <span className="micro">{owed ? 'owes you' : 'you owe'}</span>
-                          </>
-                        )}
-                      </div>
-
-                      <div className="hidden sm:flex justify-end items-center gap-2">
-                        {balanceMinor !== 0 && !person.isSelf ? (
-                          <button
-                            className="btn-pill"
-                            style={{
-                              background: owed ? 'var(--brass)' : 'var(--rule-red)',
-                              color: owed ? 'var(--on-brass)' : 'var(--bg)',
-                              boxShadow: `0 0 12px -3px color-mix(in oklab, ${
-                                owed ? 'var(--brass)' : 'var(--rule-red)'
-                              } 55%, transparent)`,
-                            }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setLedgerFor({
-                                direction: owed ? 'in' : 'out',
-                                personId: person.id,
-                                settleMinor: Math.abs(balanceMinor),
-                                name: person.name,
-                              });
-                            }}
-                          >
-                            {/* Owed TO you is a nudge, not a payment — you
-                                cannot settle someone else's debt for them. */}
-                            {owed ? 'Remind ▷' : 'Settle'}
-                          </button>
-                        ) : (
-                          <span aria-hidden className="micro">
-                            —
-                          </span>
-                        )}
-                        {!person.isSelf && (
-                          <button
-                            type="button"
-                            className="w-7 h-7 flex items-center justify-center rounded-full text-[15px] leading-none muted hover:!text-[var(--rule-red)]"
-                            aria-label={`Remove ${person.name}`}
-                            title={`Remove ${person.name}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRemoving({ id: person.id, name: person.name, busy: false });
-                            }}
-                          >
-                            ✕
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {balanceMinor !== 0 && !person.isSelf && (
-                      <div className="sm:hidden mt-2.5 pl-[3.125rem]">
-                        <button
-                          className="tag"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setLedgerFor({
-                              direction: owed ? 'in' : 'out',
-                              personId: person.id,
-                              settleMinor: Math.abs(balanceMinor),
-                              name: person.name,
-                            });
-                          }}
-                        >
-                          {owed ? 'Remind about' : 'Settle'} {formatINR(Math.abs(balanceMinor))}
-                        </button>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </>
-        )}
-      </div>
+        </Card>
+      ) : (
+        <PeopleOrbit rows={orbitRows} me={me} net={net} onOpen={openPerson} onAct={act} />
+      )}
 
       <Card className="!p-4">
         <p className="muted text-[12px] leading-relaxed">
@@ -616,11 +352,14 @@ function PeopleHub() {
         </p>
       </Card>
 
-      <p className="hidden muted text-[12px] leading-relaxed max-w-2xl">
-        Spend is this person's <em>share</em>. An ₹800 dinner with two people puts ₹400 against each, so the column
-        adds up to the month rather than multiplying it — open anyone to see the working, row by row. Balance is
-        separate money entirely: what is actually owed, either way.
-      </p>
+      <RemindSheet
+        target={remind}
+        onClose={() => setRemind(null)}
+        onSettle={(t) => {
+          setRemind(null);
+          setLedgerFor({ direction: 'in', personId: t.id, settleMinor: t.amountMinor, name: t.name });
+        }}
+      />
 
       <Modal
         open={!!ledgerFor}
@@ -692,69 +431,6 @@ function PeopleHub() {
 }
 
 const RELATIONSHIPS = ['family', 'friend', 'other'] as const;
-
-/**
- * What you are owed and what you owe, as one bar with a knob where the two
- * meet.
- *
- * The knob is the balance. A lend or a borrow pulls it across with a small
- * overshoot and it settles — the same weight the goal bars carry when they
- * move — and when everything is paid off both ways it eases back to the
- * middle and lights once. Nothing moves on load or while nothing changes.
- * When there is nothing open, the bar stays, empty, with the knob centred:
- * "all square" is a position too.
- */
-function TugBar({ share, square, ready }: { share: number; square: boolean; ready: boolean }) {
-  const ok = useMotionOk();
-  const at = square ? 0.5 : share;
-  const tug = ok ? 'tug' : '';
-
-  /* Coming back to the middle from anywhere else. */
-  const wasOpen = useRef<boolean | null>(null);
-  const [settledId, setSettledId] = useState(0);
-  useEffect(() => {
-    if (!ready) return;
-    const before = wasOpen.current;
-    wasOpen.current = !square;
-    if (before && square) setSettledId((n) => n + 1);
-  }, [square, ready]);
-
-  const fill = (color: string) => ({
-    background: `linear-gradient(90deg, color-mix(in oklab, ${color} 60%, var(--surface-2)), ${color})`,
-    boxShadow: `0 0 10px -2px color-mix(in oklab, ${color} 55%, transparent)`,
-    opacity: square ? 0 : 1,
-  });
-
-  return (
-    <div className="relative h-2" role="presentation">
-      {/* One bar, both sides — two separate bars invited the reader to
-          compare their lengths against different scales. */}
-      <div className="absolute inset-0 flex rounded-full overflow-hidden gap-px" style={{ background: 'var(--surface-2)' }}>
-        <span className={tug} style={{ width: `${at * 100}%`, ...fill('var(--credit)') }} />
-        <span className={tug} style={{ width: `${(1 - at) * 100}%`, ...fill('var(--rule-red)') }} />
-      </div>
-      {/* The midpoint, marked faintly, so the knob's distance from it reads. */}
-      <span aria-hidden className="absolute left-1/2 -top-1 -bottom-1 w-px" style={{ background: 'var(--border-strong)' }} />
-      {settledId > 0 && ok && (
-        <span
-          key={settledId}
-          aria-hidden
-          className="settle-glow absolute left-1/2 top-1/2 w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full"
-        />
-      )}
-      <span
-        aria-hidden
-        className={`absolute top-1/2 w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${tug}`}
-        style={{
-          left: `${at * 100}%`,
-          background: 'var(--text)',
-          border: '2px solid var(--surface)',
-          boxShadow: '0 1px 4px rgb(0 0 0 / 0.35)',
-        }}
-      />
-    </div>
-  );
-}
 
 function PersonModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: (m: string) => void }) {
   const [name, setName] = useState('');

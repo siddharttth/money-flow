@@ -35,6 +35,13 @@ export type PeerBalance = {
   balanceMinor: number;
   entryCount: number;
   lastEntryDate: string | null;
+  /**
+   * The date the current open balance began — the entry that took it off zero,
+   * or across it to the other side. Null when settled. This is what "open 47
+   * days" is counted from, so a balance that was cleared and then reopened is
+   * not blamed for the old one's age.
+   */
+  openSince: string | null;
 };
 
 function live(userId: string) {
@@ -64,6 +71,31 @@ export async function getPeerBalances(userId: string): Promise<PeerBalance[]> {
     .groupBy(people.id, people.name, people.avatar, people.color, people.relationshipType)
     .orderBy(desc(sql`ABS(${OUT} - ${IN})`));
 
+  /* How long each open balance has been open: walk the entries oldest first and
+     note where the running balance last left zero or changed sign. */
+  const openIds = rows.filter((r) => sumToMinor(r.out) !== sumToMinor(r.inn)).map((r) => r.personId);
+  const since = new Map<string, string>();
+  if (openIds.length) {
+    const entries = await db
+      .select({
+        personId: ledgerEntries.personId,
+        direction: ledgerEntries.direction,
+        amountMinor: ledgerEntries.amountMinor,
+        date: ledgerEntries.entryDate,
+      })
+      .from(ledgerEntries)
+      .where(and(live(userId), inArray(ledgerEntries.personId, openIds)))
+      .orderBy(asc(ledgerEntries.entryDate), asc(ledgerEntries.createdAt));
+    const running = new Map<string, number>();
+    for (const e of entries) {
+      const before = running.get(e.personId) ?? 0;
+      const after = before + (e.direction === 'out' ? e.amountMinor : -e.amountMinor);
+      running.set(e.personId, after);
+      if (after === 0) since.delete(e.personId);
+      else if (before === 0 || Math.sign(before) !== Math.sign(after)) since.set(e.personId, e.date);
+    }
+  }
+
   return rows.map((r) => {
     const outMinor = sumToMinor(r.out);
     const inMinor = sumToMinor(r.inn);
@@ -78,6 +110,7 @@ export async function getPeerBalances(userId: string): Promise<PeerBalance[]> {
       balanceMinor: outMinor - inMinor,
       entryCount: Number(r.count),
       lastEntryDate: r.last ?? null,
+      openSince: since.get(r.personId) ?? null,
     };
   });
 }

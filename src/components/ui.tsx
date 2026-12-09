@@ -728,7 +728,8 @@ export function Modal({
 
   return (
     <div
-      className="fixed z-50 flex items-end sm:items-center justify-center"
+      /* Above the side panels (z-60): a sheet opened from inside one has to land on top of it. */
+      className="fixed z-[65] flex items-end sm:items-center justify-center"
       style={
         area
           ? { top: area.top, left: area.left, width: area.width, height: area.height }
@@ -791,7 +792,7 @@ export function Toast({
 }) {
   return (
     <div
-      className="fixed left-1/2 -translate-x-1/2 bottom-24 sm:bottom-8 z-[60] animate-in flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium shadow-lg"
+      className="fixed left-1/2 -translate-x-1/2 bottom-24 sm:bottom-8 z-[75] animate-in flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium shadow-lg"
       style={{
         background: tone === 'error' ? 'var(--danger)' : 'var(--text)',
         color: tone === 'error' ? '#fff' : 'var(--surface)',

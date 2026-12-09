@@ -103,6 +103,36 @@ describe('balances', () => {
   });
 });
 
+describe('how long a balance has been open', () => {
+  const since = async (name: string) =>
+    (await getPeerSummary(userId)).balances.find((b) => b.personId === person[name])?.openSince;
+
+  it('counts from the first entry that left it open', async () => {
+    await gave('Aditi', 200, '2026-08-04');
+    await gave('Aditi', 500, '2026-08-10');
+    expect(await since('Aditi')).toBe('2026-08-04');
+  });
+
+  it('is null once the balance is settled', async () => {
+    await gave('Aditi', 300, '2026-08-04');
+    await got('Aditi', 300, '2026-08-10');
+    expect(await since('Aditi')).toBeNull();
+  });
+
+  it('starts over when a settled balance is reopened', async () => {
+    await gave('Aditi', 300, '2026-08-04');
+    await got('Aditi', 300, '2026-08-10');
+    await gave('Aditi', 150, '2026-09-01');
+    expect(await since('Aditi')).toBe('2026-09-01');
+  });
+
+  it('starts over when repayment tips it to the other side', async () => {
+    await gave('Aditi', 100, '2026-08-04');
+    await got('Aditi', 250, '2026-08-20');
+    expect(await since('Aditi')).toBe('2026-08-20');
+  });
+});
+
 describe('per-peer history', () => {
   it('returns a running balance, newest first', async () => {
     await gave('Aditi', 200, '2026-08-04');
