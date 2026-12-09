@@ -621,7 +621,15 @@ export function Modal({
        * animating in — the sheet drifted left and right against the screen
        * while the page behind it stayed put.
        */
-      setArea({ top: vv.offsetTop, left: vv.offsetLeft, width: vv.width, height: vv.height });
+      /*
+       * Phones narrower than 402pt run the whole page under `zoom` (see the
+       * script in layout.tsx). The visual viewport reports real screen units,
+       * but this overlay is laid out in zoomed ones — so it has to be divided
+       * back by the zoom, or a sheet at 0.98 zoom stops 2% short of the right
+       * and bottom edges and the page shows through the gap.
+       */
+      const z = parseFloat(document.documentElement.style.zoom) || 1;
+      setArea({ top: vv.offsetTop / z, left: vv.offsetLeft / z, width: vv.width / z, height: vv.height / z });
     };
     sync();
     vv?.addEventListener('resize', sync);

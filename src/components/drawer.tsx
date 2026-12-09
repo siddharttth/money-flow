@@ -44,7 +44,13 @@ export function Drawer({
     body.style.overflow = 'hidden';
 
     const vv = window.visualViewport;
-    const sync = () => vv && setArea({ top: vv.offsetTop, height: vv.height });
+    /* Phones under 402pt run the page under `zoom`; the visual viewport reports
+       real screen units, so divide back or the panel stops short of the edge. */
+    const sync = () => {
+      if (!vv) return;
+      const z = parseFloat(document.documentElement.style.zoom) || 1;
+      setArea({ top: vv.offsetTop / z, height: vv.height / z });
+    };
     sync();
     vv?.addEventListener('resize', sync);
     vv?.addEventListener('scroll', sync);
