@@ -644,11 +644,27 @@ export function Modal({
     sync();
     vv?.addEventListener('resize', sync);
     vv?.addEventListener('scroll', sync);
+    /*
+     * iOS leaves the visual viewport stale after the photo picker or camera closes: the offset and
+     * height still describe the screen as it was, so a sheet opened right after (the crop sheet)
+     * was placed below the bottom edge, out of reach. Measure again on every sign the page came
+     * back, and a few times just after opening.
+     */
+    window.addEventListener('resize', sync);
+    window.addEventListener('pageshow', sync);
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', sync);
+    const again = [60, 250, 700, 1500].map((ms) => setTimeout(sync, ms));
 
     return () => {
       document.removeEventListener('keydown', onKey);
       vv?.removeEventListener('resize', sync);
       vv?.removeEventListener('scroll', sync);
+      window.removeEventListener('resize', sync);
+      window.removeEventListener('pageshow', sync);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', sync);
+      again.forEach(clearTimeout);
       body.style.position = prev.position;
       body.style.top = prev.top;
       body.style.width = prev.width;
