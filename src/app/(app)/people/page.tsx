@@ -452,7 +452,7 @@ function PeopleHub() {
                   >
                     <div className="sm:grid sm:grid-cols-[minmax(0,1fr)_11rem_8rem_8rem] sm:gap-4 sm:items-center">
                       <div className="flex items-center gap-3 min-w-0">
-                        <PersonMark name={person.name} color={person.color} size={38} state={state} />
+                        <PersonMark name={person.name} color={person.color} size={38} state={state} image={person.image} />
                         <div className="min-w-0 flex-1">
                           <p className="text-[13.5px] font-semibold truncate flex items-center gap-2">
                             <span className="truncate">{person.name}</span>

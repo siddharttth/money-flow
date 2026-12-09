@@ -56,14 +56,14 @@ export function CommandPalette({ onAdd }: { onAdd: () => void }) {
       label: x.name,
       hint: 'Person',
       run: () => openPerson(x.id),
-      icon: <PersonMark name={x.name} color={x.color} size={22} />,
+      icon: <PersonMark name={x.name} color={x.color} size={22} image={x.image} />,
     }));
     const c: Item[] = (cats?.items ?? []).map((x) => ({
       id: `c-${x.id}`,
       label: x.name,
       hint: 'Category',
       run: () => openCategory(x.id),
-      icon: <CategoryIcon icon={x.icon} color={x.color} size={22} />,
+      icon: <CategoryIcon icon={x.icon} color={x.color} size={22} image={x.image} />,
     }));
     const all = [...nav, ...p, ...c];
     const needle = q.trim().toLowerCase();

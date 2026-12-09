@@ -45,6 +45,7 @@ export const GET = withAuth<Ctx>(async (req, session, { params }) => {
       name: person.name,
       relationshipType: person.relationshipType,
       color: person.color,
+      image: person.image,
       isSelf: person.isSelf,
     },
     month,

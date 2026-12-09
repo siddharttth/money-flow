@@ -152,7 +152,7 @@ function ShareRow({
 /* ------------------------------ person drawer ----------------------------- */
 
 type PersonInsight = {
-  person: { id: string; name: string; relationshipType: string; color: string; isSelf: boolean };
+  person: { id: string; name: string; relationshipType: string; color: string; image?: string | null; isSelf: boolean };
   lifetimeMinor: number;
   monthMinor: number;
   month: string;
@@ -285,7 +285,7 @@ function PersonInspector({ id, onClose }: { id: string; onClose: () => void }) {
       title={
         data ? (
           <div className="flex items-center gap-3 min-w-0">
-            <PersonMark name={data.person.name} color={data.person.color} size={40} />
+            <PersonMark name={data.person.name} color={data.person.color} size={40} image={data.person.image} />
             <div className="min-w-0">
               <h2 className="text-base font-semibold truncate">{data.person.name}</h2>
               <span className="micro capitalize">{data.person.relationshipType}</span>
@@ -478,7 +478,7 @@ function PersonInspector({ id, onClose }: { id: string; onClose: () => void }) {
 /* ----------------------------- category drawer ---------------------------- */
 
 type CategoryInsight = {
-  category: { id: string; name: string; icon: string; color: string; monthlyBudgetMinor: number | null };
+  category: { id: string; name: string; icon: string; color: string; image?: string | null; monthlyBudgetMinor: number | null };
   month: string;
   monthMinor: number;
   monthCount: number;
@@ -521,7 +521,7 @@ function CategoryInspector({
       title={
         data ? (
           <div className="flex items-center gap-3 min-w-0">
-            <CategoryIcon icon={data.category.icon} color={data.category.color} size={40} />
+            <CategoryIcon icon={data.category.icon} color={data.category.color} size={40} image={data.category.image} />
             <div className="min-w-0">
               <h2 className="text-base font-semibold truncate">{data.category.name}</h2>
               <span className="micro">{lifetime ? 'All time' : monthLabel(data.month)}</span>

@@ -121,6 +121,7 @@ export function TransactionRow({
           icon={tx.category.icon}
           color={incoming ? 'var(--credit)' : tx.category.color}
           size={34}
+          image={tx.category.image}
         />
       ) : (
         <span
@@ -177,7 +178,7 @@ export function TransactionRow({
               title="Open person · shift-click to filter"
               onPress={(shift) => (shift && onFilterPerson ? onFilterPerson(p.id) : openPerson(p.id))}
             >
-              <PersonMark name={p.name} color={p.color} size={14} />
+              <PersonMark name={p.name} color={p.color} size={14} image={p.image} />
               {p.name}
             </PressableTag>
           ))}

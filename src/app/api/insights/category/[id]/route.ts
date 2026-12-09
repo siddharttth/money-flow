@@ -58,6 +58,7 @@ export const GET = withAuth<Ctx>(async (req, session, { params }) => {
       name: category.name,
       icon: category.icon,
       color: category.color,
+      image: category.image,
       kind: category.kind,
       monthlyBudgetMinor: category.monthlyBudgetMinor,
     },
