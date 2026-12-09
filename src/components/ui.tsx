@@ -623,7 +623,18 @@ export function Modal({
 
     const vv = window.visualViewport;
     const sync = () => {
-      if (!vv) return;
+      /*
+       * The visual viewport is only worth following while the keyboard can be up, i.e. a field is
+       * focused. Otherwise it is unreliable on iOS — after the photo picker or with the toolbar
+       * collapsing it reports a stale, shorter screen, and the sheet got cut off above the real
+       * bottom edge. With no field focused the sheet simply fills the screen.
+       */
+      const a = document.activeElement as HTMLElement | null;
+      const typing = !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !(a as HTMLInputElement).readOnly && !['range', 'checkbox', 'radio', 'file', 'button'].includes((a as HTMLInputElement).type);
+      if (!vv || !typing) {
+        setArea(null);
+        return;
+      }
       /*
        * Both axes, not just the vertical one. The overlay was pinned to the
        * layout viewport horizontally, so any time the visual viewport was
@@ -654,6 +665,9 @@ export function Modal({
     window.addEventListener('pageshow', sync);
     window.addEventListener('focus', sync);
     document.addEventListener('visibilitychange', sync);
+    const focusSync = () => setTimeout(sync, 60);
+    document.addEventListener('focusin', focusSync);
+    document.addEventListener('focusout', focusSync);
     const again = [60, 250, 700, 1500].map((ms) => setTimeout(sync, ms));
 
     return () => {
@@ -664,6 +678,8 @@ export function Modal({
       window.removeEventListener('pageshow', sync);
       window.removeEventListener('focus', sync);
       document.removeEventListener('visibilitychange', sync);
+      document.removeEventListener('focusin', focusSync);
+      document.removeEventListener('focusout', focusSync);
       again.forEach(clearTimeout);
       body.style.position = prev.position;
       body.style.top = prev.top;
