@@ -58,6 +58,18 @@ const MOBILE_TABS: NavItem[] = [
   { href: '/people', label: 'People', short: 'People', icon: 'people' },
 ];
 
+/* The laptop dock carries every destination the old sidebar did, in one row. */
+const DESK_TABS: NavItem[] = [
+  { href: '/dashboard', label: 'Dashboard', short: 'Home', icon: 'dashboard' },
+  { href: '/expenses', label: 'Transactions', short: 'Ledger', icon: 'ledger' },
+  { href: '/income', label: 'Income', short: 'Income', icon: 'cash' },
+  { href: '/people', label: 'People', short: 'People', icon: 'people' },
+  { href: '/analytics/month', label: 'This month', short: 'Month', icon: 'analytics' },
+  { href: '/analytics/lifetime', label: 'Lifetime', short: 'Lifetime', icon: 'invest' },
+  { href: '/goals', label: 'Goals', short: 'Goals', icon: 'target' },
+  { href: '/settings', label: 'Settings', short: 'Settings', icon: 'settings' },
+];
+
 type ShellCtx = {
   openAdd: (existing?: Expense) => void;
   toast: (message: string, tone?: 'success' | 'error', action?: ToastAction) => void;
@@ -104,12 +116,14 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
   }, [openAdd]);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  /* Insights covers both analytics routes, so the tab lights up for either. */
+  const activeTab = MOBILE_TABS.findIndex((t) =>
+    t.href === '/analytics/month' ? isActive('/analytics') : isActive(t.href),
+  );
 
-  async function logout() {
-    await api.post('/api/auth/logout');
-    router.push('/login');
-    router.refresh();
-  }
+  const deskActive = DESK_TABS.findIndex((t) =>
+    t.href === '/analytics/month' ? pathname.startsWith('/analytics/month') : isActive(t.href),
+  );
 
   const openSearch = () =>
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }));
@@ -118,88 +132,7 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
     <Ctx.Provider value={{ openAdd, toast }}>
       <InspectorProvider>
         <div className="flex min-h-dvh">
-          {/*
-           * Fixed, not sticky. The page is `overflow-x: clip`, which no longer
-           * breaks sticky, but a fixed rail is still the honest description:
-           * it does not participate in the content column's scroll at all.
-           */}
-          <aside
-            className="hidden lg:flex flex-col w-[15rem] fixed left-0 top-0 bottom-0 z-40 border-r px-3 py-5 overflow-y-auto"
-            /* The rail sits on the canvas tier, not the card tier — the cards
-               it scrolls past are the lighter surface, which is what gives the
-               stage its depth. */
-            style={{ borderColor: 'var(--border)', background: 'var(--bg)' }}
-          >
-            {/* The real mark, on its own. The redesign put it inside a lime
-                tile beside a "MoneyFlow" wordmark — a generic identity block
-                that threw away the actual logo. */}
-            <Link href="/dashboard" className="flex items-center px-2 mb-6" aria-label="Money Flow home">
-              <Logo height={22} />
-            </Link>
-
-            <button className="btn btn-primary w-full mb-6" onClick={() => openAdd()}>
-              <NavIcon name="plus" size={16} />
-              Add transaction
-            </button>
-
-            <nav className="flex flex-col gap-0.5">
-              {NAV.map((item) => (
-                <div key={item.href}>
-                  {item.group && <p className="micro px-3 pt-4 pb-1.5">{item.group}</p>}
-                  <Link
-                    href={item.href}
-                    aria-current={isActive(item.href) ? 'page' : undefined}
-                    className="flex items-center gap-3 px-3 h-10 rounded-xl text-[13.5px] font-semibold transition-colors"
-                    style={
-                      isActive(item.href)
-                        ? { background: 'var(--surface-2)', color: 'var(--accent)' }
-                        : { color: 'var(--text-muted)' }
-                    }
-                  >
-                    <NavIcon name={item.icon} size={18} />
-                    {item.label}
-                  </Link>
-                </div>
-              ))}
-
-              <Link
-                href="/settings"
-                aria-current={isActive('/settings') ? 'page' : undefined}
-                className="flex items-center gap-3 px-3 h-10 mt-4 rounded-xl text-[13.5px] font-semibold transition-colors"
-                style={
-                  isActive('/settings')
-                    ? { background: 'var(--surface-2)', color: 'var(--accent)' }
-                    : { color: 'var(--text-muted)' }
-                }
-              >
-                <NavIcon name="settings" size={18} />
-                Settings
-              </Link>
-            </nav>
-
-            <div className="mt-auto pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
-              <div
-                className="flex items-center gap-2.5 p-2 rounded-xl"
-                style={{ background: 'var(--surface)' }}
-              >
-                <span
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-[13px] font-bold shrink-0"
-                  style={{ background: 'var(--brass)', color: 'var(--on-brass)' }}
-                >
-                  {user.name.slice(0, 1).toUpperCase()}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-semibold truncate leading-tight">{user.name}</p>
-                  <p className="muted text-[11px] truncate">{user.email}</p>
-                </div>
-              </div>
-              <button onClick={logout} className="muted text-[11px] px-3 mt-2 hover:underline">
-                Sign out
-              </button>
-            </div>
-          </aside>
-
-          <div className="flex-1 min-w-0 flex flex-col lg:ml-[15rem]">
+          <div className="flex-1 min-w-0 flex flex-col">
             {/* Mobile header. Genuinely sticky now that the page is not a
                 scroll container — see overflow-x: clip in globals.css. */}
             <header
@@ -260,9 +193,13 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
                 backdropFilter: 'blur(16px)',
               }}
             >
+              <Link href="/dashboard" className="flex items-center shrink-0" aria-label="Money Flow home">
+                <Logo height={24} />
+              </Link>
+
               <button
                 onClick={openSearch}
-                className="flex items-center gap-2.5 h-9 pl-3.5 pr-2 rounded-full w-80 text-left transition-colors"
+                className="flex items-center gap-2.5 h-9 pl-3.5 pr-2 rounded-full w-full max-w-md text-left transition-colors"
                 style={{ background: 'var(--surface)', color: 'var(--text-muted)' }}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden className="shrink-0">
@@ -279,17 +216,6 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
               </button>
 
               <div className="flex items-center gap-2">
-                <Link
-                  href="/settings"
-                  aria-label="Settings"
-                  className="w-9 h-9 rounded-full flex items-center justify-center transition-colors"
-                  style={{
-                    background: 'var(--surface)',
-                    color: isActive('/settings') ? 'var(--accent)' : 'var(--text-muted)',
-                  }}
-                >
-                  <NavIcon name="settings" size={17} />
-                </Link>
                 <span
                   className="w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-bold"
                   style={{ background: 'var(--brass)', color: 'var(--on-brass)' }}
@@ -301,64 +227,72 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
             </header>
 
             <main className="flex-1 w-full app-grid">
-              <div className="px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-32 lg:pb-10 max-w-[1600px] w-full mx-auto">
+              <div className="px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-32 max-w-[1600px] w-full mx-auto">
                 {children}
               </div>
             </main>
           </div>
 
           {/*
-            Mobile bottom nav. The + used to sit in the middle of it, which cost
-            a whole slot — with Investments there are five screens to reach and
-            no room left. It floats above the bar now, where it is still the
-            largest target on screen and no longer competing for a tab.
+            Mobile dock. A floating pill rather than a bar fixed to the edge:
+            the active tab is marked by a thumb that slides between slots, and
+            Add is a round button beside the pill — still the largest target
+            on screen, and still not costing a tab.
           */}
-          <nav
-            className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t safe-bottom"
-            style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
-          >
-            <div className="grid grid-cols-5 items-center max-w-lg mx-auto">
-              {MOBILE_TABS.map((item) => (
-                <MobileTab
-                  key={item.href}
-                  {...item}
-                  /* Insights covers both analytics routes, so the tab lights up
-                     for either — the segmented control inside says which. */
-                  active={item.href === '/analytics/month' ? isActive('/analytics') : isActive(item.href)}
-                />
+          <nav className="dock dock-mobile" aria-label="Primary">
+            <div className="dock-pill" style={{ ['--n' as string]: 5 }}>
+              <span
+                className="dock-thumb"
+                aria-hidden
+                style={{
+                  transform: `translateX(${Math.max(0, activeTab) * 100}%)`,
+                  opacity: activeTab < 0 ? 0 : 1,
+                }}
+              />
+              {MOBILE_TABS.map((item, i) => (
+                <MobileTab key={item.href} {...item} active={i === activeTab} />
               ))}
             </div>
+            <button onClick={() => openAdd()} aria-label="Add transaction" className="dock-add">
+              <NavIcon name="plus" size={24} />
+            </button>
           </nav>
 
-          <button
-            onClick={() => openAdd()}
-            aria-label="Add transaction"
-            className="lg:hidden fixed right-4 z-40 w-14 h-14 rounded-full flex items-center justify-center active:scale-95 transition-transform"
-            style={{
-              bottom: 'calc(env(safe-area-inset-bottom) + 4.5rem)',
-              background: 'var(--brass)',
-              color: 'var(--on-brass)',
-              boxShadow: '0 12px 28px -10px color-mix(in oklab, var(--brass) 75%, transparent)',
-              transitionDuration: '80ms',
-            }}
-          >
-            <NavIcon name="plus" size={24} />
-          </button>
+          {/* Laptop dock: the same floating pill, with every destination in it. */}
+          <nav className="dock dock-desktop" aria-label="Primary">
+            <div className="dock-pill" style={{ ['--n' as string]: DESK_TABS.length }}>
+              <span
+                className="dock-thumb"
+                aria-hidden
+                style={{
+                  transform: `translateX(${Math.max(0, deskActive) * 100}%)`,
+                  opacity: deskActive < 0 ? 0 : 1,
+                }}
+              />
+              {DESK_TABS.map((item, i) => (
+                <MobileTab key={item.href} {...item} active={i === deskActive} />
+              ))}
+            </div>
+            <button onClick={() => openAdd()} aria-label="Add transaction (N)" title="Add transaction (N)" className="dock-add">
+              <NavIcon name="plus" size={24} />
+            </button>
+          </nav>
         </div>
 
         <Modal
           open={addOpen}
           onClose={() => setAddOpen(false)}
           title={editing ? 'Edit transaction' : 'Add transaction'}
-          wide
+          wide={!!editing}
         >
           <AddTransaction
             key={editing?.id ?? 'new'}
             existing={editing}
             onSaved={(msg, keepOpen) => {
-              toast(msg);
+              if (msg) toast(msg);
               if (!keepOpen) setAddOpen(false);
             }}
+            onDeleted={() => setAddOpen(false)}
           />
         </Modal>
 
@@ -398,7 +332,7 @@ function TabBody({ short, icon, active }: { short: string; icon: NavIconKey; act
   const { pending } = useLinkStatus();
   return (
     <span
-      className="flex flex-col items-center justify-center gap-1 h-14 text-[10px] font-semibold tracking-wide transition-colors"
+      className="relative flex flex-col items-center justify-center gap-0.5 h-[3.25rem] text-[10px] font-semibold tracking-wide transition-colors"
       style={{
         color: active || pending ? 'var(--accent)' : 'var(--text-muted)',
         transitionDuration: '120ms',

@@ -78,13 +78,11 @@ export function CommandPalette({ onAdd }: { onAdd: () => void }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-start justify-center pt-[12vh] px-4 bg-black/55 backdrop-blur-[2px] animate-fade"
-      onClick={() => setOpen(false)}
-    >
+    <div className="fixed inset-0 z-[70] flex items-start justify-center pt-[12vh] px-4">
+      {/* Sibling, not parent, of the panel: a backdrop-filter ancestor stops the panel's own blur from seeing the page. */}
+      <div className="glass-scrim absolute inset-0 animate-fade" onClick={() => setOpen(false)} />
       <div
-        className="card w-full max-w-lg overflow-hidden animate-in"
-        onClick={(e) => e.stopPropagation()}
+        className="glass-panel relative w-full max-w-lg overflow-hidden animate-in"
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
@@ -111,18 +109,18 @@ export function CommandPalette({ onAdd }: { onAdd: () => void }) {
             }
           }}
           placeholder="Search people, categories, screens…"
-          className="w-full px-4 py-3.5 bg-transparent outline-none text-[15px] border-b"
-          style={{ borderColor: 'var(--border)', color: 'var(--text)' }}
+          className="glass-input w-full px-5 py-4 bg-transparent outline-none text-[15px] placeholder:text-white/45"
+          style={{ color: 'var(--text)' }}
         />
-        <div className="max-h-[52vh] overflow-y-auto py-1">
+        <div className="max-h-[52vh] overflow-y-auto py-2">
           {items.length === 0 && <p className="muted text-sm px-4 py-6 text-center">No matches</p>}
           {items.map((i, idx) => (
             <button
               key={i.id}
               onMouseEnter={() => setCursor(idx)}
               onClick={() => choose(i)}
-              className="w-full flex items-center gap-3 px-4 py-2.5 text-left"
-              style={{ background: idx === cursor ? 'var(--surface-2)' : 'transparent' }}
+              className="glass-row flex items-center gap-3 px-3.5 py-2.5 text-left"
+              data-active={idx === cursor}
             >
               {i.icon ?? <span className="w-[22px]" />}
               <span className="text-sm flex-1 truncate">{i.label}</span>

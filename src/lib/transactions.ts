@@ -22,8 +22,8 @@ export type Transaction = {
   note: string | null;
   /** `kind` rides along so a list can separate spending from investing
    *  without a second query — see the note at the top of analytics.ts. */
-  category: { id: string; name: string; icon: string; color: string; kind: string } | null;
-  people: { id: string; name: string; color: string }[];
+  category: { id: string; name: string; icon: string; color: string; kind: string; image?: string | null } | null;
+  people: { id: string; name: string; color: string; image?: string | null }[];
 };
 
 export type FeedParams = {
@@ -221,7 +221,7 @@ async function fetchExpenses(p: FeedParams, take: number): Promise<Transaction[]
   if (!rows.length) return [];
 
   const links = await db
-    .select({ expenseId: expensePeople.expenseId, id: people.id, name: people.name, color: people.color })
+    .select({ expenseId: expensePeople.expenseId, id: people.id, name: people.name, color: people.color, image: people.image })
     .from(expensePeople)
     .innerJoin(people, eq(people.id, expensePeople.personId))
     .where(inArray(expensePeople.expenseId, rows.map((r) => r.e.id)));
@@ -229,7 +229,7 @@ async function fetchExpenses(p: FeedParams, take: number): Promise<Transaction[]
   const byExpense = new Map<string, Transaction['people']>();
   for (const l of links) {
     const list = byExpense.get(l.expenseId) ?? [];
-    list.push({ id: l.id, name: l.name, color: l.color });
+    list.push({ id: l.id, name: l.name, color: l.color, image: l.image });
     byExpense.set(l.expenseId, list);
   }
 
@@ -239,7 +239,7 @@ async function fetchExpenses(p: FeedParams, take: number): Promise<Transaction[]
     amountMinor: r.e.amountMinor,
     date: r.e.expenseDate,
     note: r.e.note,
-    category: { id: r.c.id, name: r.c.name, icon: r.c.icon, color: r.c.color, kind: r.c.kind },
+    category: { id: r.c.id, name: r.c.name, icon: r.c.icon, color: r.c.color, kind: r.c.kind, image: r.c.image },
     people: byExpense.get(r.e.id) ?? [],
   }));
 }
@@ -263,6 +263,6 @@ async function fetchLedger(p: FeedParams, kinds: TxKind[], take: number): Promis
     date: r.l.entryDate,
     note: r.l.note,
     category: null,
-    people: [{ id: r.p.id, name: r.p.name, color: r.p.color }],
+    people: [{ id: r.p.id, name: r.p.name, color: r.p.color, image: r.p.image }],
   }));
 }

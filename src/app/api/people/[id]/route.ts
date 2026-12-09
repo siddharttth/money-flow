@@ -27,7 +27,7 @@ export const PATCH = withAuth<Ctx>(async (req, session, { params }) => {
   const input = await parseBody(req, updatePersonSchema);
 
   const patch: Record<string, unknown> = { updatedAt: new Date() };
-  for (const key of ['name', 'relationshipType', 'avatar', 'color', 'isActive'] as const) {
+  for (const key of ['name', 'relationshipType', 'avatar', 'color', 'image', 'isActive'] as const) {
     if (input[key] !== undefined) patch[key] = input[key];
   }
 

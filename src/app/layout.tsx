@@ -72,6 +72,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             __html: `try{var t=localStorage.getItem('mf-theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}`,
           }}
         />
+        {/* Phones narrower than an iPhone 16 Pro (402pt) shrink the whole interface in proportion, so
+            nothing looks larger on a smaller screen. 402 and wider are untouched. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){var d=document.documentElement;function f(){var w=window.innerWidth;d.style.zoom=w<600?String(Math.min(1,Math.max(0.8,w/402))):'';}f();window.addEventListener('resize',f);})();`,
+          }}
+        />
       </head>
       <body>{children}</body>
     </html>

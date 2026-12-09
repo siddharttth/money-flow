@@ -5,6 +5,8 @@ export type Category = {
   icon: string;
   color: string;
   kind: string;
+  /** A small uploaded picture as a data URL; null falls back to the icon. */
+  image?: string | null;
   isActive: boolean;
   sortOrder: number;
   usageCount?: number;
@@ -21,6 +23,8 @@ export type Person = {
   relationshipType: string;
   avatar: string;
   color: string;
+  /** A small uploaded picture as a data URL; null falls back to initials. */
+  image?: string | null;
   isSelf: boolean;
   isActive: boolean;
   sortOrder: number;

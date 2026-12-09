@@ -10,14 +10,15 @@ import { PersonPicker } from './person-picker';
 import { formatINR } from '@/lib/money';
 import { Icon, resolveIcon } from '@/components/icons';
 import Link from 'next/link';
+import { useDeleteEntry } from './use-delete-entry';
 
 /** Categories and people the user picked most recently, surfaced first so the
  *  common case is a single tap. Stored locally — no server round trip. */
 const RECENT_KEY = 'mf-recent';
 
-type Recents = { categories: string[]; people: string[] };
+export type Recents = { categories: string[]; people: string[] };
 
-function readRecents(): Recents {
+export function readRecents(): Recents {
   try {
     return { categories: [], people: [], ...JSON.parse(localStorage.getItem(RECENT_KEY) || '{}') };
   } catch {
@@ -25,7 +26,7 @@ function readRecents(): Recents {
   }
 }
 
-function pushRecent(kind: keyof Recents, id: string) {
+export function pushRecent(kind: keyof Recents, id: string) {
   try {
     const r = readRecents();
     r[kind] = [id, ...r[kind].filter((x) => x !== id)].slice(0, 5);
@@ -36,7 +37,7 @@ function pushRecent(kind: keyof Recents, id: string) {
 }
 
 /** Orders a list so recently-used entries float to the front. */
-function byRecency<T extends { id: string }>(items: T[], recent: string[]): T[] {
+export function byRecency<T extends { id: string }>(items: T[], recent: string[]): T[] {
   const rank = new Map(recent.map((id, i) => [id, i]));
   return [...items].sort((a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99));
 }
@@ -44,6 +45,7 @@ function byRecency<T extends { id: string }>(items: T[], recent: string[]): T[] 
 export function ExpenseForm({
   existing,
   onSaved,
+  onDeleted,
   keepOpenAfterSave = false,
   /**
    * 'income' turns this into the pay form: income categories instead of
@@ -55,11 +57,14 @@ export function ExpenseForm({
 }: {
   existing?: Expense;
   onSaved: (e: Expense, again: boolean) => void;
+  /** Editing only: called after the entry has been deleted from this sheet. */
+  onDeleted?: () => void;
   keepOpenAfterSave?: boolean;
   mode?: 'expense' | 'income';
 }) {
   const isIncome = mode === 'income';
   const { mutate } = useSWRConfig();
+  const deleteEntry = useDeleteEntry();
   const { data: catData } = useSWR<{ items: Category[] }>('/api/categories');
   const { data: personData } = useSWR<{ items: Person[] }>('/api/people');
 
@@ -390,6 +395,19 @@ export function ExpenseForm({
           One row only — three stacked buttons ate half a phone screen. Cancel is
           omitted because the sheet's × and Esc already close it. */}
       <div className="sheet-actions sm:justify-end">
+        {existing && (
+          <button
+            type="button"
+            className="btn btn-ghost shrink-0"
+            style={{ color: 'var(--rule-red)' }}
+            disabled={saving}
+            onClick={async () => {
+              if (await deleteEntry('expense', existing.id, Math.round(existing.amount * 100))) onDeleted?.();
+            }}
+          >
+            Delete
+          </button>
+        )}
         {!existing && keepOpenAfterSave && (
           <button
             type="button"

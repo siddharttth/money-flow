@@ -69,11 +69,27 @@ export function CategoryIcon({
   icon,
   color,
   size = 36,
+  image,
 }: {
   icon: string | null | undefined;
   color: string;
   size?: number;
+  /** An uploaded picture (data URL). When present it replaces the glyph. */
+  image?: string | null;
 }) {
+  if (image) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- a small data URL; next/image has nothing to optimise
+      <img
+        src={image}
+        alt=""
+        width={size}
+        height={size}
+        className="inline-block shrink-0 rounded-lg object-cover"
+        style={{ width: size, height: size, border: `1px solid color-mix(in srgb, ${color} 26%, transparent)` }}
+      />
+    );
+  }
   return (
     <span
       className="inline-flex items-center justify-center shrink-0 rounded-lg"
@@ -113,11 +129,14 @@ export function PersonMark({
   size = 36,
   /** 'credit' — they owe you. 'debit' — you owe them. */
   state,
+  image,
 }: {
   name: string;
   color?: string;
   size?: number;
   state?: 'credit' | 'debit';
+  /** An uploaded picture (data URL). When present it replaces the initials. */
+  image?: string | null;
 }) {
   const initials = name
     .trim()
@@ -129,6 +148,24 @@ export function PersonMark({
 
   const tone =
     state === 'credit' ? 'var(--credit)' : state === 'debit' ? 'var(--rule-red)' : undefined;
+
+  if (image) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- a small data URL; next/image has nothing to optimise
+      <img
+        src={image}
+        alt=""
+        width={size}
+        height={size}
+        className="inline-block shrink-0 rounded-full object-cover"
+        style={{
+          width: size,
+          height: size,
+          border: tone ? `1px solid color-mix(in oklab, ${tone} 55%, transparent)` : '1px solid var(--border-strong)',
+        }}
+      />
+    );
+  }
 
   return (
     <span

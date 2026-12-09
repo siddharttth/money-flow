@@ -58,6 +58,8 @@ export const categories = pgTable('categories', {
      preceded Paper and Ink — the API always supplies a colour, so it never
      showed, but it was one skipped insert away from doing so. */
   color: text('color').notNull().default('#4b8454'),
+  /** An uploaded picture, already resized client-side: a small `data:image/…` URL. Null means use the icon. */
+  image: text('image'),
   kind: text('kind').notNull().default('expense'), // 'expense' | 'investment' | 'income'
   /** Optional monthly cap, in paise. Null means the category is untracked. */
   monthlyBudgetMinor: integer('monthly_budget_minor'),
@@ -85,6 +87,8 @@ export const people = pgTable('people', {
   relationshipType: text('relationship_type').notNull().default('other'), // self|family|friend|other
   avatar: text('avatar').notNull().default('🙂'),
   color: text('color').notNull().default('#0ea5e9'),
+  /** An uploaded picture, already resized client-side: a small `data:image/…` URL. Null means use initials. */
+  image: text('image'),
   isSelf: boolean('is_self').notNull().default(false),
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),

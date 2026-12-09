@@ -27,7 +27,7 @@ export const PATCH = withAuth<Ctx>(async (req, session, { params }) => {
     patch.name = input.name;
     patch.slug = slugify(input.name);
   }
-  for (const key of ['icon', 'color', 'kind', 'isActive', 'sortOrder'] as const) {
+  for (const key of ['icon', 'color', 'image', 'kind', 'isActive', 'sortOrder'] as const) {
     if (input[key] !== undefined) patch[key] = input[key];
   }
   if (input.monthlyBudget !== undefined) {

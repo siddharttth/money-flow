@@ -76,7 +76,7 @@ export default function DashboardPage() {
   const flow = useSWR<Flow>(`/api/analytics/flow?month=${month}`);
   const plan = useSWR<MonthlyPlan & { sweep: Sweep }>(`/api/plan?month=${month}`);
   const peers = useSWR<PeerSummary>('/api/ledger');
-  const recent = useSWR<{ items: Transaction[] }>(`/api/transactions?start=${start}&end=${end}&limit=5`);
+  const recent = useSWR<{ items: Transaction[] }>(`/api/transactions?start=${start}&end=${end}&limit=40`);
   const invest = useSWR<InvestmentSummary>(`/api/analytics/investments?month=${month}`);
   const funds = useSWR<{ items: Fund[] }>(`/api/funds?month=${month}`);
   const cats = useSWR<{ items: Category[] }>('/api/categories');
@@ -477,14 +477,7 @@ export default function DashboardPage() {
 
         {/* 5 — what just happened. */}
         <div>
-          <SectionHead
-            label="Recent activity"
-            action={
-              <Link href="/expenses" className="micro micro-link" style={{ color: 'var(--accent)' }}>
-                View all
-              </Link>
-            }
-          />
+          <SectionHead label="Recent activity" />
           <Card className="!p-0 overflow-clip">
             {!recent.data ? (
               <div className="p-4">
@@ -492,13 +485,25 @@ export default function DashboardPage() {
               </div>
             ) : recent.data.items.length ? (
               <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
-                {recent.data.items.map((t) => (
-                  /* A row that was not here a moment ago — one you just
-                     added — washes once, so the eye finds it. */
-                  <div key={`${t.kind}-${t.id}`} className={freshRows.has(`${t.kind}-${t.id}`) ? 'wash' : undefined}>
+                {recent.data.items.map((t, i) => {
+                  /* A phone shows the latest three entries; a desktop shows the latest three days
+                     with activity. The rest is behind See all. */
+                  const dayRank = new Set(recent.data!.items.slice(0, i + 1).map((x) => x.date)).size;
+                  const cls = [
+                    i >= 3 ? 'max-lg:hidden' : '',
+                    dayRank > 3 ? 'lg:hidden' : '',
+                    /* A row that was not here a moment ago — one you just added — washes once. */
+                    freshRows.has(`${t.kind}-${t.id}`) ? 'wash' : '',
+                  ].filter(Boolean).join(' ');
+                  return (
+                  <div key={`${t.kind}-${t.id}`} className={cls || undefined}>
                     <TransactionRow tx={t} showDate />
                   </div>
-                ))}
+                  );
+                })}
+                <Link href="/expenses" className="see-all">
+                  See all
+                </Link>
               </div>
             ) : (
               <EmptyState

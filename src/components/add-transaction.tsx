@@ -1,11 +1,9 @@
 'use client';
 
-import { useState } from 'react';
 import { useSWRConfig } from 'swr';
 import type { Expense } from '@/lib/types';
-import { Segmented } from './ui';
 import { ExpenseForm } from './expense-form';
-import { LedgerForm } from './ledger-form';
+import { QuickAdd } from './quick-add';
 
 export type TxMode = 'expense' | 'income' | 'lent' | 'borrowed';
 
@@ -21,15 +19,18 @@ export type TxMode = 'expense' | 'income' | 'lent' | 'borrowed';
 export function AddTransaction({
   existing,
   onSaved,
+  onDeleted,
 }: {
   existing?: Expense;
   onSaved: (message: string, keepOpen: boolean) => void;
+  onDeleted?: () => void;
 }) {
-  const [mode, setMode] = useState<TxMode>('expense');
   const { mutate } = useSWRConfig();
 
   const refresh = () => mutate((k) => typeof k === 'string' && k.startsWith('/api/'), undefined, { revalidate: true });
 
+  /* Editing keeps the full form: every field at once is what you want when
+     fixing one. A new entry gets the stepped flow. */
   if (existing) {
     return (
       <ExpenseForm
@@ -38,44 +39,10 @@ export function AddTransaction({
           refresh();
           onSaved('Expense updated', false);
         }}
+        onDeleted={onDeleted}
       />
     );
   }
 
-  return (
-    <div className="space-y-5">
-      <Segmented
-        className="w-full"
-        value={mode}
-        onChange={setMode}
-        options={[
-          { value: 'expense', label: 'Expense' },
-          { value: 'income', label: 'Income' },
-          { value: 'lent', label: 'I lent' },
-          { value: 'borrowed', label: 'I borrowed' },
-        ]}
-      />
-
-      {mode === 'expense' || mode === 'income' ? (
-        <ExpenseForm
-          key={mode}
-          mode={mode}
-          keepOpenAfterSave={mode === 'expense'}
-          onSaved={(_e, again) => {
-            refresh();
-            onSaved(mode === 'income' ? 'Income recorded' : 'Expense saved', again);
-          }}
-        />
-      ) : (
-        <LedgerForm
-          key={mode}
-          defaultDirection={mode === 'lent' ? 'out' : 'in'}
-          onSaved={() => {
-            refresh();
-            onSaved(mode === 'lent' ? 'Loan recorded' : 'Borrowing recorded', false);
-          }}
-        />
-      )}
-    </div>
-  );
+  return <QuickAdd onSaved={onSaved} />;
 }

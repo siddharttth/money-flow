@@ -720,7 +720,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px]"
+      className="fixed z-50 flex items-end sm:items-center justify-center"
       style={
         area
           ? { top: area.top, left: area.left, width: area.width, height: area.height }
@@ -729,20 +729,24 @@ export function Modal({
       onPointerDown={onBackdropPointerDown}
       onClick={onBackdropClick}
     >
+      {/* A sibling of the sheet, not its parent: a backdrop-filter ancestor
+          stops the sheet's own blur from seeing the page. Clicks pass through
+          to the wrapper, which is what the dismiss handlers listen on. */}
+      <div className="glass-scrim absolute inset-0 animate-fade pointer-events-none" aria-hidden />
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className={`card animate-in w-full ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'} flex flex-col rounded-b-none sm:rounded-b-xl`}
+        className={`glass-panel glass-modal animate-in w-full ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'} flex flex-col overflow-hidden`}
         /* Always leave a strip of backdrop above the sheet: it keeps the
            bottom-sheet affordance and gives a tap target for dismissing. */
         style={{ maxHeight: 'calc(100% - 28px)' }}
       >
         <div
           className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b shrink-0"
-          style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}
+          style={{ borderColor: 'var(--border)' }}
         >
           <h3 className="font-semibold">{title}</h3>
           <button

@@ -43,6 +43,19 @@ export const updateExpenseSchema = z.object({
   paymentMethod: z.string().trim().max(32).optional().nullable(),
 });
 
+/**
+ * A picture for a person or category. The browser shrinks it to a small square
+ * before sending, so what arrives is a data URL of a few kilobytes; this is
+ * the server refusing anything that is not that — a wrong type, or something
+ * too big to be an avatar. `null` removes the picture.
+ */
+export const imageField = z
+  .string()
+  .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/, 'Image must be a PNG, JPEG or WebP')
+  .max(90_000, 'Image is too large')
+  .nullable()
+  .optional();
+
 export const createCategorySchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(60),
   monthlyBudget: z.number().nonnegative().max(100_000_000).nullable().optional(),
@@ -55,6 +68,7 @@ export const createCategorySchema = z.object({
    */
   icon: z.string().trim().max(32).optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Color must be a hex value').optional(),
+  image: imageField,
   kind: z.enum(['expense', 'investment', 'income']).optional(),
   sortOrder: z.number().int().optional(),
   /** A target turns an investment category into a fund. */
@@ -75,6 +89,7 @@ export const createPersonSchema = z.object({
   relationshipType: z.enum(['self', 'family', 'friend', 'other']).optional(),
   avatar: z.string().trim().max(8).optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  image: imageField,
   groupIds: z.array(z.string().uuid()).optional(),
 });
 

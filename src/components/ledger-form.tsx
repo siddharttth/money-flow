@@ -7,6 +7,7 @@ import { todayISO } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
 import type { Person } from '@/lib/types';
 import { PersonPicker } from './person-picker';
+import { useDeleteEntry } from './use-delete-entry';
 
 export type LedgerEntry = {
   id: string;
@@ -40,6 +41,7 @@ type PeerSummary = { balances: { personId: string; balanceMinor: number }[] };
  */
 export function LedgerForm({
   existing,
+  onDeleted,
   lockedPersonId,
   defaultDirection = 'out',
   defaultAmount,
@@ -54,8 +56,11 @@ export function LedgerForm({
   /** 'settle' reworries the wording for paying an existing balance down. */
   intent?: 'record' | 'settle';
   onSaved: () => void;
+  /** Editing only: called after the entry has been deleted from this sheet. */
+  onDeleted?: () => void;
 }) {
   const { mutate } = useSWRConfig();
+  const deleteEntry = useDeleteEntry();
   const { data } = useSWR<{ items: Person[] }>('/api/people');
   const { data: peerData } = useSWR<PeerSummary>('/api/ledger');
 
@@ -289,6 +294,19 @@ export function LedgerForm({
         <p className="muted text-xs flex-1 sm:text-right">
           {!amountValid ? 'Enter an amount' : !personId ? 'Pick a person' : ''}
         </p>
+        {existing && (
+          <button
+            type="button"
+            className="btn btn-ghost shrink-0"
+            style={{ color: 'var(--rule-red)' }}
+            disabled={saving}
+            onClick={async () => {
+              if (await deleteEntry('ledger', existing.id, Math.round(existing.amount * 100))) onDeleted?.();
+            }}
+          >
+            Delete
+          </button>
+        )}
         <button type="submit" className="btn btn-primary shrink-0 max-sm:flex-1" disabled={!valid || saving}>
           {saving ? 'Saving…' : existing ? 'Save changes' : 'Save'}
         </button>

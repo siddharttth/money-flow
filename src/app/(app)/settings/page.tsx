@@ -1,22 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { api, RequestError } from '@/lib/client';
-import { currentMonth, dayLabel, monthLabel, shiftMonth, targetLabel } from '@/lib/dates';
-import { formatINR } from '@/lib/money';
-import type { Category, CategoryStat } from '@/lib/types';
-import { Card, EmptyState, ListSkeleton, Modal, Money, PageHeader, SectionHead } from '@/components/ui';
-import { ShareBar } from '@/components/graph';
+import type { Category, Person } from '@/lib/types';
+import { EmptyState, ListSkeleton, Modal } from '@/components/ui';
 import { useShell } from '@/components/app-shell';
-import { useInspector } from '@/components/inspector';
-import { CategoryIcon, Icon, ICON_KEYS, resolveIcon } from '@/components/icons';
+import { CategoryIcon, Icon, ICON_KEYS, PersonMark, resolveIcon } from '@/components/icons';
 import { PALETTE } from '@/lib/defaults';
+import { ImagePicker } from '@/components/image-upload';
 import { IncomeSourceModal } from '@/components/income-source-modal';
 import { GoalModal } from '@/components/goal-modal';
-import { InlineEdit, useFreshKeys } from '@/components/motion';
-import { useSaveCategory } from '@/components/plan-cards';
 
 type CategoryRow = Category & {
   monthlyBudgetMinor: number | null;
@@ -25,46 +20,35 @@ type CategoryRow = Category & {
 };
 
 type ThemeChoice = 'light' | 'dark';
+type PersonRow = Person & { isSelf?: boolean; relationshipType?: string };
+
+const RELATIONSHIPS = ['family', 'friend', 'other'] as const;
 
 /**
- * Configuration, not a daily destination — which is why categories live here
- * rather than in the nav. The screen is a stack of labelled sections with one
- * card each, and every card is a full-width tap target list on a phone.
+ * Settings, redesigned as two columns on a laptop. Left: you — your account,
+ * how the app looks, your data, and signing out. Right: the two lists you
+ * actually maintain, categories and people, each with add and remove.
+ * Income has its own page and is not repeated here.
  */
 export default function SettingsPage() {
   const { toast } = useShell();
-  const { openCategory } = useInspector();
   const { mutate } = useSWRConfig();
-  const saveCategory = useSaveCategory();
   const [theme, setTheme] = useState<ThemeChoice>('dark');
   const [editing, setEditing] = useState<CategoryRow | null>(null);
   const [creating, setCreating] = useState<null | 'expense' | 'income' | 'investment' | 'goal'>(null);
+  const [addingPerson, setAddingPerson] = useState(false);
+  const [editingPerson, setEditingPerson] = useState<PersonRow | null>(null);
+  const [allCats, setAllCats] = useState(false);
+  const [allPeople, setAllPeople] = useState(false);
+  const [removing, setRemoving] = useState<null | { type: 'category' | 'person'; id: string; name: string; busy: boolean }>(null);
 
   const me = useSWR<{ user: { name: string; email: string; currency: string } }>('/api/auth/me');
-  const incomeThis = useSWR<{ items: CategoryStat[]; grandTotalMinor: number }>(
-    `/api/analytics/categories?month=${currentMonth()}&include=income`,
-  );
-  const incomeLast = useSWR<{ grandTotalMinor: number }>(
-    `/api/analytics/categories?month=${shiftMonth(currentMonth(), -1)}&include=income`,
-  );
   const cats = useSWR<{ items: CategoryRow[] }>('/api/categories?includeInactive=true');
-  const stats = useSWR<{ items: CategoryStat[] }>(`/api/analytics/categories?month=${currentMonth()}`);
+  const people = useSWR<{ items: PersonRow[] }>('/api/people');
 
-  const spendById = new Map((stats.data?.items ?? []).map((s) => [s.categoryId, s.totalMinor]));
-  const all = cats.data?.items ?? [];
-  const active = all.filter((c) => c.isActive && c.kind !== 'income');
-  /* A row whose limit just changed washes once (motion.tsx). */
-  const changedBudgets = useFreshKeys(
-    active.map((c) => `${c.id}:${c.monthlyBudgetMinor ?? ''}`),
-    !!cats.data && !cats.isValidating,
-  );
-  const incomeCats = all.filter((c) => c.isActive && c.kind === 'income');
-  const disabled = all.filter((c) => !c.isActive);
-
-  // Only categories that actually carry a budget belong in the budget summary.
-  const budgeted = active.filter((c) => c.monthlyBudgetMinor);
-  const budgetTotal = budgeted.reduce((s, c) => s + (c.monthlyBudgetMinor ?? 0), 0);
-  const budgetSpent = budgeted.reduce((s, c) => s + (spendById.get(c.id) ?? 0), 0);
+  /* Income sources live on the Income page. */
+  const active = (cats.data?.items ?? []).filter((c) => c.isActive && c.kind !== 'income');
+  const crew = (people.data?.items ?? []).filter((p) => p.isActive !== false);
 
   useEffect(() => {
     try {
@@ -74,18 +58,13 @@ export default function SettingsPage() {
     }
   }, []);
 
-  /*
-   * "Set up income" on the dashboard sends people here, and landing on a
-   * settings page with no obvious income control is the same dead end it was
-   * trying to fix. The link carries ?add=income and opens the sheet ready.
-   * Read from the URL directly rather than useSearchParams, which would need
-   * this whole screen wrapped in a Suspense boundary for one query string.
-   */
+  /* Links elsewhere in the app arrive here with ?add=… to open a sheet ready.
+     Read from the URL directly rather than useSearchParams, which would need a
+     Suspense boundary for one query string. */
   useEffect(() => {
     const add = new URLSearchParams(window.location.search).get('add');
     if (add === 'income' || add === 'goal' || add === 'investment' || add === 'expense') {
       setCreating(add);
-      // Consume it, so a refresh or a back-tap does not reopen the sheet.
       window.history.replaceState(null, '', window.location.pathname);
     }
   }, []);
@@ -104,261 +83,255 @@ export default function SettingsPage() {
     await mutate((k) => typeof k === 'string' && k.startsWith('/api/'), undefined, { revalidate: true });
   }
 
-  async function move(index: number, delta: number) {
-    const next = [...active];
-    const target = index + delta;
-    if (target < 0 || target >= next.length) return;
-    [next[index], next[target]] = [next[target], next[index]];
-    await api.post('/api/categories/reorder', { ids: next.map((c) => c.id) });
-    await refresh();
+  async function confirmRemove() {
+    if (!removing) return;
+    setRemoving({ ...removing, busy: true });
+    try {
+      const res = await api.del<{ message?: string }>(
+        removing.type === 'category' ? `/api/categories/${removing.id}` : `/api/people/${removing.id}`,
+      );
+      await refresh();
+      toast(res.message ?? 'Removed');
+    } catch (e) {
+      toast(e instanceof RequestError ? e.message : 'Could not remove that', 'error');
+    } finally {
+      setRemoving(null);
+    }
   }
 
+  async function signOut() {
+    await api.post('/api/auth/logout');
+    window.location.href = '/login';
+  }
+
+  const name = me.data?.user.name ?? '';
+
   return (
-    <div className="space-y-7">
-      <PageHeader eyebrow="Settings" title="Preferences" sub="Categories, budgets, appearance and data." />
+    <div className="space-y-6">
+      <div>
+        <div className="flex items-center gap-2 mb-1.5">
+          <span className="w-2 h-2 rounded-full pulse-dot" style={{ background: 'var(--accent)' }} aria-hidden />
+          <span className="micro">Settings</span>
+        </div>
+        <h1 className="text-[28px] font-bold tracking-tight leading-tight">Preferences</h1>
+      </div>
 
-      {/*
-        Income used to live here in full — a configuration screen holding an
-        activity you perform every month. It has its own page now; this is the
-        signpost, not the section.
-      */}
-      <section>
-        <SectionHead label="Income" />
-        <Card>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[13.5px] font-semibold">
-                {incomeCats.length
-                  ? `${incomeCats.length} ${incomeCats.length === 1 ? 'source' : 'sources'}`
-                  : 'No sources yet'}
-              </p>
-              <p className="muted text-[12px] mt-0.5">
-                {incomeCats.length
-                  ? `${formatINR(incomeThis.data?.grandTotalMinor ?? 0)} received this month.`
-                  : 'Without one the app can say what leaves and never what you keep.'}
-              </p>
+      <div className="grid gap-6 lg:grid-cols-[minmax(320px,400px)_minmax(0,1fr)] lg:items-start xl:gap-10">
+        {/* ---------- You ----------
+            On a laptop these four share one screen: the column is as tall as
+            the space under the title, Data takes whatever is left over and
+            spreads its rows evenly, and nothing scrolls. On a phone they just
+            stack. */}
+        <div className="flex flex-col gap-3 lg:h-[calc(100dvh-17rem)] lg:min-h-[36rem]">
+          <Panel title="Account" index={0} compact className="shrink-0">
+            <div className="flex items-center gap-4 px-5 pb-4">
+              <span
+                className="w-14 h-14 rounded-full flex items-center justify-center text-[22px] font-bold shrink-0"
+                style={{ background: 'var(--brass)', color: 'var(--on-brass)' }}
+              >
+                {name.slice(0, 1).toUpperCase() || '·'}
+              </span>
+              <div className="min-w-0">
+                <p className="text-[16px] font-semibold truncate leading-tight">{name || '—'}</p>
+                <p className="muted text-[13px] truncate">{me.data?.user.email ?? '—'}</p>
+                <span className="num inline-block mt-1 text-[11px] font-semibold px-2 py-0.5 rounded-full" style={{ background: 'var(--surface-2)', color: 'var(--text-muted)' }}>
+                  ₹ {me.data?.user.currency ?? 'INR'}
+                </span>
+              </div>
             </div>
-            <Link href="/income" className="btn btn-ghost shrink-0">
-              {incomeCats.length ? 'Open Income' : 'Set income up'}
-            </Link>
-          </div>
-        </Card>
-      </section>
+          </Panel>
 
-      {/* ---------- Categories ---------- */}
-      <section>
-        <SectionHead
-          label="Categories"
-          action={
-            <button className="tag" onClick={() => setCreating('expense')}>
-              + New
-            </button>
-          }
-        />
-        <div className="card overflow-hidden">
-          {!cats.data ? (
-            <div className="p-4">
-              <ListSkeleton rows={6} />
+          <Panel title="Data" index={1} compact className="flex flex-col lg:flex-1 lg:min-h-0">
+            <div className="flex flex-col lg:flex-1 lg:justify-evenly pb-1.5">
+              <ActionRow
+                compact
+                label="Import a sheet"
+                hint="Bring in an existing spreadsheet"
+                icon="M12 4v11M7 10l5 5 5-5M5 20h14"
+                href="/settings/import"
+              />
+              <ActionRow
+                compact
+                label="Export to a spreadsheet"
+                hint="A workbook with a tab per month"
+                icon="M12 15V4M7 9l5-5 5 5M5 20h14"
+                onClick={() => {
+                  window.location.href = '/api/export';
+                  toast('Building your workbook…');
+                }}
+              />
+              <ActionRow
+                compact
+                label="Export as CSV"
+                hint="Flat rows, re-importable"
+                icon="M5 4h10l4 4v12H5zM14 4v5h5M8 14h8M8 17h5"
+                onClick={() => {
+                  window.location.href = '/api/export?format=csv';
+                  toast('Preparing the CSV…');
+                }}
+              />
             </div>
-          ) : active.length === 0 ? (
-            <EmptyState title="No categories" hint="Add one to start tracking." />
-          ) : (
-            <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>
-              {active.map((c, i) => {
-                const spent = spendById.get(c.id) ?? 0;
-                // Only spending categories carry a budget bar — the analytics
-                // this reads deliberately exclude income and investment.
-                const budget = c.kind === 'expense' ? c.monthlyBudgetMinor : null;
-                const over = budget ? spent > budget : false;
-                return (
-                  <li
-                    key={c.id}
-                    className={`row flex items-center gap-3 px-3.5 sm:px-4 py-3 ${
-                      changedBudgets.has(`${c.id}:${c.monthlyBudgetMinor ?? ''}`) ? 'wash' : ''
-                    }`}
-                    onClick={() => openCategory(c.id)}
+          </Panel>
+
+          <Panel title="Appearance" index={2} compact bare className="shrink-0">
+            <div className="pb-1">
+              <div className="theme-switch" role="radiogroup" aria-label="Theme" data-value={theme}>
+                <span className="theme-thumb" aria-hidden />
+                {THEMES.map((t) => (
+                  <button
+                    key={t.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={theme === t.value}
+                    className="theme-opt"
+                    data-active={theme === t.value || undefined}
+                    onClick={() => applyTheme(t.value)}
+                    title={t.hint}
                   >
-                    <CategoryIcon icon={c.icon} color={c.color} size={34} />
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2">
-                        <p className="text-[13.5px] font-semibold truncate flex-1">{c.name}</p>
-                        {budget ? (
-                          <span className="num text-[12px] shrink-0" style={{ color: over ? 'var(--rule-red)' : 'var(--text-muted)' }}>
-                            {formatINR(spent)} /{' '}
-                            {/* The limit, changed where it is printed. Emptying
-                                it removes the budget. */}
-                            <InlineEdit
-                              kind="money"
-                              clearable
-                              label={`${c.name} monthly budget`}
-                              value={budget / 100}
-                              onSave={(v) => saveCategory(c.id, { monthlyBudget: v as number | null })}
-                            >
-                              {formatINR(budget)}
-                            </InlineEdit>
-                          </span>
-                        ) : (
-                          <span className="num text-[12px] muted shrink-0">{formatINR(spent)}</span>
-                        )}
-                      </div>
-                      {budget ? (
-                        <div className="mt-1.5 max-w-sm">
-                          <ShareBar share={spent / budget} color={over ? 'var(--rule-red)' : c.color} height={3} />
-                        </div>
+                    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                      {t.value === 'light' ? (
+                        <>
+                          <circle cx="12" cy="12" r="4" />
+                          <path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6" />
+                        </>
                       ) : (
-                        <p className="muted text-[11px] mt-0.5">
-                          {c.kind === 'income'
-                            ? 'Income · kept out of spending'
-                            : c.targetMinor
-                              ? `Goal · ${formatINR(c.targetMinor)}${c.targetDate ? ` by ${targetLabel(c.targetDate)}` : ''}`
-                              : c.kind === 'investment'
-                                ? 'Investment · kept out of spending'
-                                : 'No monthly budget'}
-                        </p>
+                        <path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z" />
                       )}
-                    </div>
+                    </svg>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </Panel>
 
-                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <div className="hidden sm:flex flex-col">
-                        <button
-                          className="muted text-[10px] leading-none py-1 px-1 disabled:opacity-30"
-                          onClick={() => move(i, -1)}
-                          aria-label={`Move ${c.name} up`}
-                          disabled={i === 0}
-                        >
-                          ▲
-                        </button>
-                        <button
-                          className="muted text-[10px] leading-none py-1 px-1 disabled:opacity-30"
-                          onClick={() => move(i, 1)}
-                          aria-label={`Move ${c.name} down`}
-                          disabled={i === active.length - 1}
-                        >
-                          ▼
-                        </button>
-                      </div>
-                      <button className="tag" onClick={() => setEditing(c)}>
-                        Edit
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <Panel title="Session" index={3} compact bare className="shrink-0">
+            <div className="rounded-2xl overflow-hidden -mx-1">
+              <ActionRow
+                compact
+                label="Sign out"
+                hint="You will need to sign in again"
+                icon="M10 5H5v14h5M14 8l4 4-4 4M18 12H9"
+                tone="var(--rule-red)"
+                onClick={signOut}
+              />
+            </div>
+          </Panel>
         </div>
 
-        {disabled.length > 0 && (
-          <p className="muted text-[12px] mt-2.5 leading-relaxed">
-            {disabled.length} disabled {disabled.length === 1 ? 'category' : 'categories'} —{' '}
-            {disabled.map((c) => c.name).join(', ')}. Their history still counts.
-          </p>
-        )}
-      </section>
-
-      {/* ---------- Account ---------- */}
-      <section>
-        <SectionHead label="Account" />
-        <Card>
-          <dl className="divide-y" style={{ borderColor: 'var(--border)' }}>
-            <Field label="Name" value={me.data?.user.name} />
-            <Field label="Email" value={me.data?.user.email} />
-            <Field label="Currency" value={`₹ ${me.data?.user.currency ?? 'INR'}`} />
-          </dl>
-        </Card>
-      </section>
-
-      {/* ---------- Data ---------- */}
-      <section>
-        <SectionHead label="Data" />
-        <Card>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <Link href="/settings/import" className="btn btn-ghost justify-start">
-              Import a sheet
-            </Link>
-            <button
-              className="btn btn-ghost justify-start"
-              onClick={() => {
-                window.location.href = '/api/export';
-                toast('Building your workbook…');
-              }}
-            >
-              Export to a spreadsheet
-            </button>
-          </div>
-          <p className="muted text-[12px] mt-3 leading-relaxed">
-            The export is a workbook, not a list: a tab per month laid out as day × category with its own totals,
-            a PEERS tab for the lending ledger, and a TRANSACTIONS tab holding the flat rows with notes and people
-            intact — which is what makes the file re-importable without losing anything. Opens in Google Sheets and
-            Excel.{' '}
-            <button
-              className="underline"
-              style={{ color: 'var(--accent)' }}
-              onClick={() => {
-                window.location.href = '/api/export?format=csv';
-                toast('Preparing the CSV…');
-              }}
-            >
-              Plain CSV instead
-            </button>
-          </p>
-        </Card>
-      </section>
-
-      {/* ---------- Appearance ---------- */}
-      <section>
-        <SectionHead label="Appearance" />
-        <Card>
-          {/* The two themes share the card's width. Capped at a small grid
-              they left two thirds of it empty; on a wider screen each tile
-              sets its miniature beside its name instead of above it. */}
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-            {THEMES.map((t) => (
-              <button
-                key={t.value}
-                onClick={() => applyTheme(t.value)}
-                aria-pressed={theme === t.value}
-                className="text-left rounded-lg p-2 sm:p-2.5 transition-colors sm:flex sm:items-center sm:gap-4"
-                style={{
-                  border: `1px solid ${theme === t.value ? 'var(--accent)' : 'var(--border)'}`,
-                  background: theme === t.value ? 'var(--accent-soft)' : 'transparent',
-                  transitionDuration: '150ms',
-                }}
-              >
-                <span className="block sm:w-36 sm:shrink-0">
-                  <ThemeSwatch kind={t.value} />
-                </span>
-                <span className="block min-w-0">
-                  <span
-                    className="block text-[12.5px] font-semibold mt-2 sm:mt-0"
-                    style={{ color: theme === t.value ? 'var(--accent)' : 'var(--text)' }}
-                  >
-                    {t.label}
-                  </span>
-                  <span className="muted text-[11px] block leading-snug mt-0.5">{t.hint}</span>
-                </span>
+        {/* ---------- What you track ---------- */}
+        <div className="min-w-0 flex flex-col gap-6 lg:gap-3 lg:h-[calc(100dvh-17rem)] lg:min-h-[36rem]">
+          <Panel
+            title="Categories"
+            count={active.length}
+            index={1}
+            compact
+            className="flex flex-col lg:flex-1 lg:min-h-0"
+            action={
+              <button className="pill-add" onClick={() => setCreating('expense')}>
+                + Add
               </button>
-            ))}
-          </div>
-        </Card>
-      </section>
-
-      {/* ---------- Session ---------- */}
-      <section>
-        <SectionHead label="Session" />
-        <Card>
-          <button
-            className="btn btn-danger w-full sm:w-auto"
-            onClick={async () => {
-              await api.post('/api/auth/logout');
-              window.location.href = '/login';
-            }}
+            }
           >
-            Sign out
-          </button>
-        </Card>
-      </section>
+            {!cats.data ? (
+              <div className="px-5 pb-5">
+                <ListSkeleton rows={5} />
+              </div>
+            ) : active.length === 0 ? (
+              <EmptyState title="No categories" hint="Add one to start tracking." />
+            ) : (
+              <ul className={`pb-1 lg:flex-1 lg:min-h-0 lg:overflow-y-auto ${allCats ? '' : 'lg:flex lg:flex-col lg:justify-evenly'}`}>
+                {(allCats ? active : active.slice(0, 3)).map((c) => (
+                  <ManageRow
+                    compact
+                    key={c.id}
+                    lead={<CategoryIcon icon={c.icon} color={c.color} size={40} image={c.image} />}
+                    title={c.name}
+                    sub={c.kind === 'investment' ? 'Investment · kept out of spending' : c.monthlyBudgetMinor ? `Budget ₹${(c.monthlyBudgetMinor / 100).toLocaleString('en-IN')} / month` : 'Spending'}
+                    onOpen={() => setEditing(c)}
+                    onRemove={() => setRemoving({ type: 'category', id: c.id, name: c.name, busy: false })}
+                    removeLabel={`Remove ${c.name}`}
+                  />
+                ))}
+              </ul>
+            )}
+            {active.length > 3 && (
+              <button type="button" className="see-all w-full shrink-0" onClick={() => setAllCats((v) => !v)}>
+                {allCats ? 'Show less' : `See all ${active.length}`}
+              </button>
+            )}
+          </Panel>
+
+          <Panel
+            title="People"
+            count={crew.length}
+            index={2}
+            compact
+            className="flex flex-col lg:flex-1 lg:min-h-0"
+            action={
+              <button className="pill-add" onClick={() => setAddingPerson(true)}>
+                + Add
+              </button>
+            }
+          >
+            {!people.data ? (
+              <div className="px-5 pb-5">
+                <ListSkeleton rows={4} />
+              </div>
+            ) : crew.length === 0 ? (
+              <EmptyState title="No people yet" hint="Add someone to split or lend with." />
+            ) : (
+              <ul className={`pb-1 lg:flex-1 lg:min-h-0 lg:overflow-y-auto ${allPeople ? '' : 'lg:flex lg:flex-col lg:justify-evenly'}`}>
+                {(allPeople ? crew : crew.slice(0, 3)).map((p) => (
+                  <ManageRow
+                    compact
+                    key={p.id}
+                    lead={<PersonMark name={p.name} color={p.color} size={40} image={p.image} />}
+                    title={p.name}
+                    sub={p.isSelf ? 'You' : p.relationshipType ? p.relationshipType[0].toUpperCase() + p.relationshipType.slice(1) : 'Person'}
+                    onOpen={() => setEditingPerson(p)}
+                    onRemove={p.isSelf ? undefined : () => setRemoving({ type: 'person', id: p.id, name: p.name, busy: false })}
+                    removeLabel={`Remove ${p.name}`}
+                  />
+                ))}
+              </ul>
+            )}
+            {crew.length > 3 && (
+              <button type="button" className="see-all w-full shrink-0" onClick={() => setAllPeople((v) => !v)}>
+                {allPeople ? 'Show less' : `See all ${crew.length}`}
+              </button>
+            )}
+          </Panel>
+        </div>
+      </div>
+
+      <Modal open={!!removing} onClose={() => setRemoving(null)} title={removing?.type === 'person' ? 'Remove person' : 'Remove category'}>
+        {removing && (
+          <div className="space-y-4">
+            <p className="text-[14px] leading-relaxed">
+              Remove <strong>{removing.name}</strong>?
+            </p>
+            <p className="muted text-[12.5px] leading-relaxed">
+              {removing.type === 'person'
+                ? 'If they appear on past entries they are hidden, not erased, so your totals stay the same. If they have nothing attached they are deleted. Anyone with an open balance has to be settled first.'
+                : 'If any expense uses it, it is disabled rather than deleted, so past totals stay correct. A category nothing uses is deleted.'}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button className="btn" onClick={() => setRemoving(null)} disabled={removing.busy}>
+                Cancel
+              </button>
+              <button
+                className="btn btn-primary"
+                style={{ background: 'var(--rule-red)', borderColor: 'var(--rule-red)' }}
+                onClick={confirmRemove}
+                disabled={removing.busy}
+              >
+                {removing.busy ? 'Removing…' : 'Remove'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <IncomeSourceModal
         open={creating === 'income'}
@@ -395,8 +368,24 @@ export default function SettingsPage() {
           setEditing(null);
         }}
       />
+
+      <PersonModal
+        open={addingPerson || !!editingPerson}
+        person={editingPerson}
+        onClose={() => {
+          setAddingPerson(false);
+          setEditingPerson(null);
+        }}
+        onDone={async (msg) => {
+          await refresh();
+          toast(msg);
+          setAddingPerson(false);
+          setEditingPerson(null);
+        }}
+      />
     </div>
   );
+
 }
 
 /*
@@ -409,46 +398,240 @@ const THEMES: { value: ThemeChoice; label: string; hint: string }[] = [
   { value: 'dark', label: 'Obsidian', hint: 'Charcoal and electric lime' },
 ];
 
-/**
- * A miniature of the theme rather than a word for it. The paper and ink
- * swatches are painted from the raw palette vars directly, so they show the
- * real thing even while the opposite theme is active.
- */
-function ThemeSwatch({ kind }: { kind: ThemeChoice }) {
-  const paper = { bg: 'var(--paper-0)', card: 'var(--paper-1)', ink: 'var(--forest)', line: 'var(--paper-line)' };
-  const ink = { bg: 'var(--ink-0)', card: 'var(--ink-1)', ink: 'var(--lime)', line: 'var(--ink-line-2)' };
-
-  return (
-    <span className="flex h-12 rounded overflow-hidden" style={{ border: '1px solid var(--border)' }}>
-      <SwatchHalf tone={kind === 'light' ? paper : ink} full />
-    </span>
-  );
-}
-
-function SwatchHalf({
-  tone,
-  full = false,
+/** A rounded section, titled like the ledger's Transactions panel. */
+function Panel({
+  title,
+  count,
+  action,
+  index,
+  compact,
+  bare,
+  className = '',
+  children,
 }: {
-  tone: { bg: string; card: string; ink: string; line: string };
-  full?: boolean;
+  title: string;
+  count?: number;
+  action?: ReactNode;
+  index: number;
+  /** Tighter header, for the left column that has to fit one screen. */
+  compact?: boolean;
+  /** No card: just the heading and its content on the page. */
+  bare?: boolean;
+  className?: string;
+  children: ReactNode;
 }) {
   return (
-    <span className={`${full ? 'w-full' : 'w-1/2'} p-1.5 flex flex-col justify-end gap-1`} style={{ background: tone.bg }}>
-      <span className="h-1 rounded-full" style={{ background: tone.ink, width: '55%' }} />
-      <span className="h-1 rounded-full" style={{ background: tone.line, width: '85%' }} />
-      <span className="h-1 rounded-full" style={{ background: tone.line, width: '70%' }} />
-    </span>
+    <section className={`${bare ? '' : 'ledger-panel'} row-in ${className}`} style={{ ['--i' as string]: index * 3 }}>
+      <div className={`flex items-center justify-between gap-3 ${bare ? 'px-1 pb-2' : 'px-5'} ${bare ? '' : compact ? 'pt-3.5 pb-1.5' : 'pt-5 pb-3'}`}>
+        <h2 className={`${compact ? 'text-[15px]' : 'text-[17px]'} font-semibold flex items-baseline gap-2`}>
+          {title}
+          {count !== undefined && <span className="micro">{count}</span>}
+        </h2>
+        {action}
+      </div>
+      {children}
+    </section>
   );
 }
 
-/* A label column and the value beside it. Pushed to opposite edges of a
-   full-width card, "Email" and its address sat a thousand pixels apart. */
-function Field({ label, value }: { label: string; value?: string }) {
+const MARK = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+
+/** A row that does something: icon disc, a title and hint, a chevron. */
+function ActionRow({
+  label,
+  hint,
+  icon,
+  href,
+  onClick,
+  tone,
+  compact,
+}: {
+  label: string;
+  hint: string;
+  icon: string;
+  href?: string;
+  onClick?: () => void;
+  tone?: string;
+  compact?: boolean;
+}) {
+  const inner = (
+    <>
+      <span className={compact ? 'lrow-disc lrow-disc-sm' : 'lrow-disc'} style={tone ? { background: 'color-mix(in oklab, ' + tone + ' 14%, transparent)', color: tone } : undefined}>
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden>
+          <path d={icon} {...MARK} />
+        </svg>
+      </span>
+      <span className="min-w-0 flex-1 text-left">
+        <span className="block text-[14.5px] font-semibold" style={tone ? { color: tone } : undefined}>
+          {label}
+        </span>
+        <span className="block text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+          {hint}
+        </span>
+      </span>
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden style={{ color: 'var(--text-ghost)' }}>
+        <path d="M9 6l6 6-6 6" {...MARK} />
+      </svg>
+    </>
+  );
+  return href ? (
+    <Link href={href} className={compact ? 'lrow-hit lrow-compact' : 'lrow-hit'}>
+      {inner}
+    </Link>
+  ) : (
+    <button type="button" className={`lrow-hit w-full ${compact ? 'lrow-compact' : ''}`} onClick={onClick}>
+      {inner}
+    </button>
+  );
+}
+
+/** A category or person: tap to open, a round × to remove. */
+function ManageRow({
+  lead,
+  title,
+  sub,
+  onOpen,
+  onRemove,
+  removeLabel,
+  compact,
+}: {
+  compact?: boolean;
+  lead: ReactNode;
+  title: string;
+  sub: string;
+  onOpen: () => void;
+  onRemove?: () => void;
+  removeLabel: string;
+}) {
   return (
-    <div className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] sm:grid-cols-[9rem_minmax(0,1fr)] gap-4 py-2.5 first:pt-0 last:pb-0">
-      <dt className="muted text-[13px]">{label}</dt>
-      <dd className="text-[13px] font-medium truncate text-right sm:text-left">{value ?? '—'}</dd>
-    </div>
+    <li className="manage-row flex items-center group">
+      <button type="button" className={`lrow-hit flex-1 min-w-0 ${compact ? 'lrow-compact' : ''}`} onClick={onOpen}>
+        <span className={compact ? 'lrow-disc lrow-disc-sm' : 'lrow-disc'}>{lead}</span>
+        <span className="min-w-0 flex-1 text-left">
+          <span className="block text-[14.5px] font-semibold truncate">{title}</span>
+          <span className="block text-[12.5px] truncate" style={{ color: 'var(--text-muted)' }}>
+            {sub}
+          </span>
+        </span>
+      </button>
+      {onRemove && (
+        <button type="button" className="lrow-icon mr-4 shrink-0" style={{ color: 'var(--rule-red)' }} onClick={onRemove} aria-label={removeLabel} title="Remove">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden>
+            <path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13" {...MARK} />
+          </svg>
+        </button>
+      )}
+    </li>
+  );
+}
+
+function PersonModal({
+  open,
+  person,
+  onClose,
+  onDone,
+}: {
+  open: boolean;
+  /** Set to edit that person; null adds a new one. */
+  person: PersonRow | null;
+  onClose: () => void;
+  onDone: (m: string) => void;
+}) {
+  const [name, setName] = useState('');
+  const [relationshipType, setRelationshipType] = useState<string>('friend');
+  const [color, setColor] = useState(PALETTE[0]);
+  const [image, setImage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [key, setKey] = useState('');
+
+  const identity = person?.id ?? 'new';
+  if (key !== identity && open) {
+    setKey(identity);
+    setName(person?.name ?? '');
+    setRelationshipType(person?.relationshipType && person.relationshipType !== 'self' ? person.relationshipType : 'friend');
+    setColor(person?.color ?? PALETTE[0]);
+    setImage(person?.image ?? null);
+    setError(null);
+  }
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (person) {
+        const changed = image !== (person.image ?? null);
+        await api.patch(`/api/people/${person.id}`, {
+          name,
+          color,
+          ...(person.isSelf ? {} : { relationshipType }),
+          ...(changed ? { image } : {}),
+        });
+        onDone('Person updated');
+      } else {
+        await api.post('/api/people', { name, relationshipType, color, ...(image ? { image } : {}) });
+        setKey('');
+        onDone('Person added');
+      }
+    } catch (err) {
+      setError(err instanceof RequestError ? err.message : 'Could not save');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open={open} onClose={onClose} title={person ? `Edit ${person.name}` : 'Add person'}>
+      <div className="space-y-4">
+        <ImagePicker
+          value={image}
+          onChange={setImage}
+          fallback={<PersonMark name={name || '?'} color={color} size={72} />}
+        />
+        <div>
+          <label className="label" htmlFor="pname">
+            Name
+          </label>
+          <input id="pname" className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!person} />
+        </div>
+        {!person?.isSelf && (
+          <div>
+            <span className="label">Relationship</span>
+            <div className="flex flex-wrap gap-2">
+              {RELATIONSHIPS.map((r) => (
+                <button key={r} className="chip capitalize" data-selected={relationshipType === r} onClick={() => setRelationshipType(r)}>
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div>
+          <span className="label">Colour</span>
+          <div className="flex flex-wrap gap-2">
+            {PALETTE.map((c) => (
+              <button
+                key={c}
+                onClick={() => setColor(c)}
+                aria-label={`Colour ${c}`}
+                className="w-7 h-7 rounded-full border-2"
+                style={{ background: c, borderColor: color === c ? 'var(--text)' : 'transparent' }}
+              />
+            ))}
+          </div>
+        </div>
+        {error && (
+          <p className="text-sm" style={{ color: 'var(--danger)' }}>
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end">
+          <button className="btn btn-primary" onClick={save} disabled={busy || !name.trim()}>
+            {busy ? 'Saving…' : person ? 'Save' : 'Add person'}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -469,6 +652,7 @@ function CategoryModal({
   const [name, setName] = useState('');
   const [icon, setIcon] = useState('cash');
   const [color, setColor] = useState(PALETTE[0]);
+  const [image, setImage] = useState<string | null>(null);
   const [kind, setKind] = useState('expense');
   const [budget, setBudget] = useState('');
   const [target, setTarget] = useState('');
@@ -483,6 +667,7 @@ function CategoryModal({
     setName(category?.name ?? '');
     setIcon(resolveIcon(category?.icon));
     setColor(category?.color ?? PALETTE[0]);
+    setImage(category?.image ?? null);
     setKind(category?.kind ?? defaultKind);
     setBudget(category?.monthlyBudgetMinor ? String(category.monthlyBudgetMinor / 100) : '');
     setTarget(category?.targetMinor ? String(category.targetMinor / 100) : '');
@@ -497,6 +682,8 @@ function CategoryModal({
       name,
       icon,
       color,
+      /* Only sent when it changed, so saving a rename does not re-upload the picture. */
+      ...(image !== (category?.image ?? null) ? { image } : {}),
       kind,
       monthlyBudget: budget.trim() === '' ? null : Math.round(Number(budget) * 100) / 100,
       // A target only means anything on money being set aside.
@@ -631,8 +818,16 @@ function CategoryModal({
           </div>
         )}
 
+        <ImagePicker
+          label="Picture"
+          rounded="lg"
+          value={image}
+          onChange={setImage}
+          fallback={<CategoryIcon icon={icon} color={color} size={72} />}
+        />
+
         <div>
-          <label className="label">Icon</label>
+          <label className="label">{image ? 'Icon (used where a picture does not fit)' : 'Icon'}</label>
           <div className="flex flex-wrap gap-2">
             {ICON_KEYS.map((k) => (
               <button

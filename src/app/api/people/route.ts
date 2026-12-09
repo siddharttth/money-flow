@@ -14,6 +14,7 @@ export const GET = withAuth(async (req, session) => {
       relationshipType: people.relationshipType,
       avatar: people.avatar,
       color: people.color,
+      image: people.image,
       isSelf: people.isSelf,
       isActive: people.isActive,
       sortOrder: people.sortOrder,
@@ -58,6 +59,7 @@ export const POST = withAuth(async (req, session) => {
         relationshipType: input.relationshipType || 'other',
         avatar: input.avatar || '🙂',
         color: input.color || pickColor(Number(count)),
+        image: input.image ?? null,
         sortOrder: Number(count),
       })
       .returning();
