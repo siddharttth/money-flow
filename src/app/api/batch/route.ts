@@ -35,6 +35,7 @@ const ROUTES: Route[] = [
   R('/api/analytics/summary', () => import('../analytics/summary/route')),
   R('/api/analytics/trends', () => import('../analytics/trends/route')),
   R('/api/auth/me', () => import('../auth/me/route')),
+  R('/api/quick/token', () => import('../quick/token/route')),
   R('/api/categories', () => import('../categories/route')),
   R('/api/expenses', () => import('../expenses/route')),
   R('/api/funds', () => import('../funds/route')),
