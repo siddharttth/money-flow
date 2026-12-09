@@ -1,9 +1,59 @@
 'use client';
 
-import { SWRConfig } from 'swr';
+import { SWRConfig, useSWRConfig } from 'swr';
 import { fetcher } from '@/lib/client';
 import { trackFetch } from './motion';
 import { ReactNode, useEffect } from 'react';
+
+const CACHE_KEY = 'mf-swr-cache-v1';
+const MAX_ENTRY = 150_000;
+const MAX_TOTAL = 2_500_000;
+
+/** Forget what was kept for the next visit — on sign-in and sign-out, so nobody sees another account's figures. */
+export function clearPersistedCache() {
+  try { localStorage.removeItem(CACHE_KEY); } catch {}
+}
+
+/**
+ * Last visit's answers, put back on screen at once while fresh ones load. Saved when the tab is
+ * hidden or closed. Stale data is replaced by the normal revalidation straight after.
+ */
+function Persist() {
+  const { cache, mutate } = useSWRConfig();
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CACHE_KEY) ?? '{}') as Record<string, unknown>;
+      for (const [k, v] of Object.entries(saved)) void mutate(k, v, { revalidate: false });
+    } catch {}
+    const save = () => {
+      try {
+        const out: Record<string, unknown> = {};
+        let total = 0;
+        for (const k of (cache as Map<string, unknown>).keys()) {
+          if (!k.startsWith('/api/') || k.startsWith('$')) continue;
+          const d = (cache.get(k) as { data?: unknown } | undefined)?.data;
+          if (d === undefined) continue;
+          const str = JSON.stringify(d);
+          if (str.length > MAX_ENTRY || total + str.length > MAX_TOTAL) continue;
+          total += str.length;
+          out[k] = d;
+        }
+        localStorage.setItem(CACHE_KEY, JSON.stringify(out));
+      } catch {}
+    };
+    const onVis = () => { if (document.visibilityState === 'hidden') save(); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', save);
+    /* Keep the free database awake while the app is open: it sleeps after ~5 idle minutes. */
+    const ping = setInterval(() => { if (document.visibilityState === 'visible') fetch('/api/health', { cache: 'no-store' }).catch(() => {}); }, 4 * 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('pagehide', save);
+      clearInterval(ping);
+    };
+  }, [cache, mutate]);
+  return null;
+}
 
 export function Providers({ children }: { children: ReactNode }) {
   /*
@@ -39,6 +89,7 @@ export function Providers({ children }: { children: ReactNode }) {
         keepPreviousData: true,
       }}
     >
+      <Persist />
       {children}
     </SWRConfig>
   );

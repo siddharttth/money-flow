@@ -12,6 +12,12 @@ export function useSelfImage(): string | null {
   return data?.items.find((p) => p.isSelf)?.image ?? null;
 }
 
+/** Who is signed in. From the API, so the pages themselves stay static; cached, so it is there at once. */
+export function useCurrentUser(): { name: string; email: string } {
+  const { data } = useSWR<{ user: { name: string; email: string } }>('/api/auth/me');
+  return { name: data?.user.name ?? '', email: data?.user.email ?? '' };
+}
+
 export function UserAvatar({ name, size = 36, className = '' }: { name: string; size?: number; className?: string }) {
   const image = useSelfImage();
   const initial = name.trim().slice(0, 1).toUpperCase() || '·';

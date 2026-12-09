@@ -8,8 +8,28 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Pictures live in the rows as base64, which is most of the weight of any list. On the way out,
+ * swap each for a URL of the image route (see api/img) so the browser fetches and caches it once.
+ * Anything with an `id` and a data-URL `image` is a person or a category; ?v= changes with the picture.
+ */
+function lighten(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(lighten);
+  if (v && typeof v === 'object') {
+    if (v instanceof Date || typeof (v as { toJSON?: unknown }).toJSON === 'function') return v;
+    const o = v as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(o)) out[k] = lighten(o[k]);
+    if (typeof o.id === 'string' && typeof o.image === 'string' && o.image.startsWith('data:image/')) {
+      out.image = `/api/img/${o.id}?v=${o.image.length}`;
+    }
+    return out;
+  }
+  return v;
+}
+
 export function ok<T>(data: T, status = 200) {
-  return NextResponse.json(data, { status });
+  return NextResponse.json(lighten(data), { status });
 }
 
 export function fail(status: number, message: string, details?: unknown) {

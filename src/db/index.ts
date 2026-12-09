@@ -31,11 +31,12 @@ function connect(): Db {
 
   // Serverless-safe singleton: Vercel reuses the module across warm
   // invocations, so caching on globalThis avoids a pool per request.
-  // max: 1 keeps us inside Neon's free-tier connection budget.
+  // Several connections, not one: with a single connection every Promise.all in a request ran its
+  // queries one after another. Behind Neon's pooler a handful per instance is cheap.
   const client =
     globalForDb.__pgClient ??
     postgres(connectionString, {
-      max: 1,
+      max: Number(process.env.DB_POOL_MAX ?? 5),
       idle_timeout: 20,
       connect_timeout: 15,
       prepare: false, // required behind a pgbouncer-style pooled URL

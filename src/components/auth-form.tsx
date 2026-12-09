@@ -1,5 +1,6 @@
 'use client';
 
+import { clearPersistedCache } from './providers';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Logo } from './logo';
@@ -27,6 +28,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
         email,
         password,
       });
+      clearPersistedCache();
       router.push('/dashboard');
       router.refresh();
     } catch (err) {

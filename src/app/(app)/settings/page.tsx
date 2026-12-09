@@ -1,5 +1,6 @@
 'use client';
 
+import { clearPersistedCache } from '@/components/providers';
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
@@ -102,6 +103,7 @@ export default function SettingsPage() {
 
   async function signOut() {
     await api.post('/api/auth/logout');
+    clearPersistedCache();
     window.location.href = '/login';
   }
 

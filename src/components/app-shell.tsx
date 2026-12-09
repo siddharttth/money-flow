@@ -7,7 +7,7 @@ import { api } from '@/lib/client';
 import { Modal } from './ui';
 import { useToast, type ToastAction } from './toast';
 import { Logo } from './logo';
-import { UserAvatar } from './user-avatar';
+import { UserAvatar, useCurrentUser } from './user-avatar';
 import { InspectorProvider } from './inspector';
 import { CommandPalette } from './command-palette';
 import { AddTransaction } from './add-transaction';
@@ -82,7 +82,8 @@ const Ctx = createContext<ShellCtx>({ openAdd: () => {}, openGoalAdd: () => {}, 
 
 export const useShell = () => useContext(Ctx);
 
-export function AppShell({ user, children }: { user: { name: string; email: string }; children: ReactNode }) {
+export function AppShell({ children }: { children: ReactNode }) {
+  const user = useCurrentUser();
   const pathname = usePathname();
   const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
