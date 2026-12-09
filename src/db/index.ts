@@ -37,7 +37,8 @@ function connect(): Db {
     globalForDb.__pgClient ??
     postgres(connectionString, {
       max: Number(process.env.DB_POOL_MAX ?? 5),
-      idle_timeout: 20,
+      idle_timeout: 5,
+      max_lifetime: 120, // never reuse an old socket: Neon and the pooler quietly drop them
       connect_timeout: 15,
       prepare: false, // required behind a pgbouncer-style pooled URL
     });

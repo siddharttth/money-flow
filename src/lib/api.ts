@@ -41,6 +41,16 @@ export function fail(status: number, message: string, details?: unknown) {
  * Every data route in the app goes through this, so an unauthenticated request
  * can never reach a query.
  */
+const DEAD = new Set(['CONNECTION_CLOSED', 'CONNECTION_ENDED', 'CONNECTION_DESTROYED', 'CONNECT_TIMEOUT', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT', '57P01']);
+function isDeadConnection(err: unknown): boolean {
+  for (let e: unknown = err, n = 0; e && n < 4; n++) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === 'string' && DEAD.has(code)) return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 export function withAuth<Ctx>(
   handler: (req: Request, session: SessionPayload, ctx: Ctx) => Promise<Response>,
 ) {
@@ -48,7 +58,21 @@ export function withAuth<Ctx>(
     try {
       const session = await getSession();
       if (!session) return fail(401, 'Not authenticated');
-      return await handler(req, session, ctx);
+      /* Kept aside, because a body can only be read once and a retry needs it again. */
+      const spare = req.method === 'GET' || req.method === 'HEAD' ? null : req.clone();
+      try {
+        return await handler(req, session, ctx);
+      } catch (err) {
+        /*
+         * Vercel freezes a function between requests, and the database connections it holds die
+         * while it sleeps. The first query after waking hits a dead socket and fails; the next
+         * would have worked. That was the "save needs two tries". Such a failure happened before
+         * the statement ran, so it is safe to run the request once more on a fresh connection.
+         */
+        if (!isDeadConnection(err)) throw err;
+        console.warn('[api] dead database connection, retrying once');
+        return await handler(spare ?? req, session, ctx);
+      }
     } catch (err) {
       return toErrorResponse(err);
     }
