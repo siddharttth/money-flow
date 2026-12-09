@@ -207,14 +207,12 @@ function AnalyticsInner() {
                     previous: monthLabel(shiftMonth(month, -1)).split(' ')[0],
                   }}
                   points={f.cumulative}
+                  prevFull={f.prevCumulative}
                   monthDays={f.pace.monthDays}
                   height={240}
                   onSelect={(p) => setPickedDay((d) => (d === p.date ? null : p.date))}
                   pinned={pickedDay}
                 />
-                <p className="muted text-[12px] mt-3">
-                  Green is where you are under last month, red where you are over. Tap the line to see a day.
-                </p>
                 <Collapse open={!!pickedDay}>
                   {pickedDay && (
                     <DayPanel date={pickedDay} points={f.cumulative} onClose={() => setPickedDay(null)} />

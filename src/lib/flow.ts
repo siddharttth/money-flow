@@ -84,6 +84,12 @@ export type Flow = {
   };
 
   cumulative: FlowCumulativePoint[];
+  /**
+   * Last month, in full: its running total for every day it had, whatever day it is today.
+   * `cumulative` stops at today for a month still under way, and its `prevMinor` stops with it —
+   * the same-day comparison. This is the whole of the month before, for drawing it complete.
+   */
+  prevCumulative: { day: number; prevMinor: number }[];
 
   weekday: {
     dow: number;
@@ -199,6 +205,16 @@ export async function getFlow(userId: string, month: string): Promise<Flow> {
     });
   }
 
+  const prevCumulative: { day: number; prevMinor: number }[] = [];
+  {
+    const prevDays = daysBetween(prev.start, prev.end);
+    let run = 0;
+    for (let day = 1; day <= prevDays; day++) {
+      run += byDayPrev.get(day) ?? 0;
+      prevCumulative.push({ day, prevMinor: run });
+    }
+  }
+
   const spentMinor = thisDaily.reduce((s, d) => s + d.totalMinor, 0);
   /*
    * Nothing stops a transaction being dated in the future, and one that is
@@ -303,6 +319,7 @@ export async function getFlow(userId: string, month: string): Promise<Flow> {
       deltaPct: prevSameDayMinor > 0 ? ((spentMinor - prevSameDayMinor) / prevSameDayMinor) * 100 : null,
     },
     cumulative,
+    prevCumulative,
     /*
      * `avgMinor` divides by the number of that weekday that has OCCURRED, not
      * by the number that saw spending.

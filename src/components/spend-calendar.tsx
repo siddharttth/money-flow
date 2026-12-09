@@ -15,7 +15,7 @@ import type { CalendarDay } from '@/lib/analytics';
  * fits in one glance where month blocks needed four screens. Years are tabs.
  *
  * Three kinds of square, and they must not be confused:
- *  - a day with spending, in one of four shades of the accent;
+ *  - a day with spending, in one of four shades of emerald;
  *  - a tracked day that cost nothing — filled, but plain;
  *  - a day with no record at all (before tracking began, or still to come) —
  *    an outline only.
@@ -27,8 +27,8 @@ import type { CalendarDay } from '@/lib/analytics';
  * screen the strip scrolls sideways and opens on the latest weeks.
  */
 
-/** How much accent is mixed into each spending shade, quietest first. */
-const SHADES = [26, 46, 70, 100];
+/** How much emerald is mixed into each spending shade, quietest first — the same teal the Home dial draws in. */
+const SHADES = [24, 44, 68, 100];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ROW_LABELS = ['Mon', '', 'Wed', '', 'Fri', '', ''];
 
@@ -70,14 +70,19 @@ export function SpendCalendar({ firstDate, days }: { firstDate: string | null; d
   const cuts = [q(0.25), q(0.5), q(0.75)];
   const levelOf = (minor: number) => cuts.filter((c) => minor > c).length;
 
-  /* Columns run Monday to Sunday, from the week holding 1 January to the week
-     holding 31 December. Days outside the year leave their slot empty. */
+  /* Columns run Monday to Sunday. The strip starts at the week of the first record, not on
+     1 January — months before tracking began are not drawn as blank squares — and a year still
+     under way ends with its current month. A finished year is shown whole. */
   const jan1 = new Date(Date.UTC(year, 0, 1));
-  const start = new Date(jan1);
-  start.setUTCDate(start.getUTCDate() - ((jan1.getUTCDay() + 6) % 7));
-  const dec31 = iso(new Date(Date.UTC(year, 11, 31)));
+  const from = firstDate > iso(jan1) && firstDate.slice(0, 4) === String(year) ? new Date(`${firstDate}T00:00:00Z`) : jan1;
+  const start = new Date(from);
+  start.setUTCDate(start.getUTCDate() - ((from.getUTCDay() + 6) % 7));
+  const thisYear = String(year) === today.slice(0, 4);
+  const lastDay = iso(
+    thisYear ? new Date(Date.UTC(year, Number(today.slice(5, 7)), 0)) : new Date(Date.UTC(year, 11, 31)),
+  );
   const cells: (Cell | null)[] = [];
-  for (const d = new Date(start); iso(d) <= dec31 || cells.length % 7; d.setUTCDate(d.getUTCDate() + 1)) {
+  for (const d = new Date(start); iso(d) <= lastDay || cells.length % 7; d.setUTCDate(d.getUTCDate() + 1)) {
     const date = iso(d);
     if (date.slice(0, 4) !== String(year)) {
       cells.push(null);
@@ -89,11 +94,15 @@ export function SpendCalendar({ firstDate, days }: { firstDate: string | null; d
     else cells.push({ date, kind: 'zero' });
   }
   const weeks = cells.length / 7;
-  /* Each month's label sits over the week its 1st falls in. */
-  const monthCols = MONTHS.map((_, m) => {
-    const first = iso(new Date(Date.UTC(year, m, 1)));
-    return Math.floor(cells.findIndex((c) => c?.date === first) / 7);
-  });
+  /* Each month's label sits over the week its 1st falls in; the opening month, whose 1st may be
+     before the strip starts, is labelled at the left edge. */
+  const monthCols: { m: number; col: number }[] = [];
+  for (let m = 0; m < 12; m++) {
+    const idx = cells.findIndex((c) => c?.date === iso(new Date(Date.UTC(year, m, 1))));
+    if (idx >= 0) monthCols.push({ m, col: Math.floor(idx / 7) });
+  }
+  const firstCell = cells.find((c): c is Cell => !!c);
+  if (firstCell && !monthCols.some((x) => x.col === 0)) monthCols.unshift({ m: Number(firstCell.date.slice(5, 7)) - 1, col: 0 });
 
   const inYear = cells.filter((c): c is Cell => !!c);
   const yearTotal = inYear.reduce((s, c) => s + (c.day?.totalMinor ?? 0), 0);
@@ -108,13 +117,15 @@ export function SpendCalendar({ firstDate, days }: { firstDate: string | null; d
   }
   const open = (date: string) => router.push(`/expenses?day=${date}`);
   const tip = active ? byDate.get(active.date) : null;
-  const grid = { gridTemplateColumns: `repeat(${weeks}, minmax(11px, 1fr))` };
+  /* A short strip keeps its squares a sensible size and sits to the left; a full year fills the width. */
+  const grid = { gridTemplateColumns: weeks >= 40 ? `repeat(${weeks}, minmax(11px, 1fr))` : `repeat(${weeks}, minmax(12px, 26px))` };
 
   return (
     <div ref={wrap} className="relative" onPointerLeave={() => active?.touch || setActive(null)}>
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div className="grid grid-cols-1 lg:grid-cols-[13.5rem_minmax(0,1fr)] gap-x-10 gap-y-5">
+      <div>
         {/* One tab per year with any record, newest first. */}
-        <div className="flex gap-1.5" role="tablist" aria-label="Year">
+        <div className="flex flex-wrap gap-1.5 mb-5" role="tablist" aria-label="Year">
           {years.map((y) => (
             <button
               key={y}
@@ -124,7 +135,7 @@ export function SpendCalendar({ firstDate, days }: { firstDate: string | null; d
               className="num text-[12px] font-semibold px-2.5 py-1 rounded-md transition-colors"
               style={
                 y === year
-                  ? { background: 'var(--brass)', color: 'var(--on-brass)' }
+                  ? { background: 'var(--emerald)', color: 'var(--teal-deep)' }
                   : { background: 'var(--surface-2)', color: 'var(--text-muted)' }
               }
               onClick={() => {
@@ -136,15 +147,23 @@ export function SpendCalendar({ firstDate, days }: { firstDate: string | null; d
             </button>
           ))}
         </div>
-        <p className="text-[12px] muted">
-          <span className="num font-semibold" style={{ color: 'var(--text)' }}>
-            {formatINR(yearTotal)}
-          </span>{' '}
-          in {year} · spent on {spentDays} {spentDays === 1 ? 'day' : 'days'} · {zeroDays} no-spend{' '}
-          {zeroDays === 1 ? 'day' : 'days'}
-        </p>
+        <dl className="grid grid-cols-3 lg:grid-cols-1 gap-x-4 gap-y-4">
+          <div>
+            <dd className="num text-[1.35rem] font-semibold leading-none">{formatINR(yearTotal)}</dd>
+            <dt className="muted text-[12px] mt-1.5">spent in {year}</dt>
+          </div>
+          <div>
+            <dd className="num text-[1.35rem] font-semibold leading-none">{spentDays}</dd>
+            <dt className="muted text-[12px] mt-1.5">{spentDays === 1 ? 'day' : 'days'} with spending</dt>
+          </div>
+          <div>
+            <dd className="num text-[1.35rem] font-semibold leading-none">{zeroDays}</dd>
+            <dt className="muted text-[12px] mt-1.5">no-spend {zeroDays === 1 ? 'day' : 'days'}</dt>
+          </div>
+        </dl>
       </div>
 
+      <div className="min-w-0">
       <div className="flex gap-2">
         {/* Weekday labels, pinned while the strip scrolls. */}
         <div className="grid grid-rows-[auto_repeat(7,1fr)] gap-[3px] shrink-0 pt-px">
@@ -157,9 +176,9 @@ export function SpendCalendar({ firstDate, days }: { firstDate: string | null; d
         </div>
 
         <div ref={scroller} className="min-w-0 flex-1 overflow-x-auto pb-1" style={{ scrollbarWidth: 'thin' }}>
-          <div className="min-w-[640px]">
+          <div style={{ minWidth: `${weeks * 15}px` }} className="w-fit max-w-none">
             <div className="grid gap-[3px] mb-1.5" style={grid}>
-              {monthCols.map((col, m) => (
+              {monthCols.map(({ m, col }) => (
                 <span
                   key={m}
                   className="micro leading-none text-[9px] whitespace-nowrap"
@@ -173,7 +192,7 @@ export function SpendCalendar({ firstDate, days }: { firstDate: string | null; d
               {cells.map((c, i) => {
                 if (!c) return <span key={`e${i}`} aria-hidden className="aspect-square" />;
                 const ring =
-                  c.date === today ? { outline: '1.5px solid var(--accent)', outlineOffset: '1px' } : {};
+                  c.date === today ? { outline: '1.5px solid var(--emerald)', outlineOffset: '1px' } : {};
                 if (c.kind === 'none') {
                   return (
                     <span
@@ -187,7 +206,7 @@ export function SpendCalendar({ firstDate, days }: { firstDate: string | null; d
                 const bg =
                   c.kind === 'zero'
                     ? 'var(--surface-2)'
-                    : `color-mix(in oklab, var(--accent) ${SHADES[c.level!]}%, var(--surface-2))`;
+                    : `color-mix(in oklab, var(--emerald) ${SHADES[c.level!]}%, var(--surface-2))`;
                 const label =
                   c.kind === 'zero'
                     ? `${fullDayLabel(c.date)}: nothing spent`
@@ -221,7 +240,7 @@ export function SpendCalendar({ firstDate, days }: { firstDate: string | null; d
       </div>
 
       {/* The key: the two kinds of empty, then the four shades. */}
-      <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 mt-4 micro">
+      <div className="flex flex-wrap items-center justify-start gap-x-4 gap-y-2 mt-4 micro">
         <span className="inline-flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-[2px]" style={{ border: '1px solid var(--border)', opacity: 0.7 }} />
           No record
@@ -236,11 +255,13 @@ export function SpendCalendar({ firstDate, days }: { firstDate: string | null; d
             <span
               key={p}
               className="w-2.5 h-2.5 rounded-[2px]"
-              style={{ background: `color-mix(in oklab, var(--accent) ${p}%, var(--surface-2))` }}
+              style={{ background: `color-mix(in oklab, var(--emerald) ${p}%, var(--surface-2))` }}
             />
           ))}
           More
         </span>
+      </div>
+      </div>
       </div>
 
       {active && (
@@ -279,7 +300,7 @@ export function SpendCalendar({ firstDate, days }: { firstDate: string | null; d
             <button
               type="button"
               className="micro micro-link block mt-1.5"
-              style={{ color: 'var(--accent)' }}
+              style={{ color: 'var(--emerald)' }}
               onClick={() => open(active.date)}
             >
               Open day →
