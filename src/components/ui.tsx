@@ -61,19 +61,29 @@ export function PageHeader({
   sub,
   actions,
 }: {
-  eyebrow?: string;
-  title: string;
+  eyebrow?: ReactNode;
+  title: ReactNode;
   sub?: ReactNode;
   actions?: ReactNode;
 }) {
+  /*
+   * One header for every page, and one height: the eyebrow sits at the same
+   * place and the content starts at the same place on every screen, whether or
+   * not a page has a subtitle or controls. See `.page-head`.
+   */
   return (
-    <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 mb-5">
+    <header className="page-head">
       <div className="min-w-0">
-        {eyebrow && <p className="label mb-1.5">{eyebrow}</p>}
-        <h1 className="text-[1.6rem] sm:text-3xl font-semibold leading-none">{title}</h1>
-        {sub && <p className="muted text-[13px] mt-2">{sub}</p>}
+        {eyebrow && (
+          <div className="flex items-center gap-2 mb-1.5">
+            <span className="w-2 h-2 rounded-full pulse-dot shrink-0" style={{ background: 'var(--accent)' }} aria-hidden />
+            <span className="micro">{eyebrow}</span>
+          </div>
+        )}
+        <h1 className="text-[28px] font-bold tracking-tight leading-tight flex items-center gap-3 flex-wrap">{title}</h1>
+        {sub && <p className="muted text-[13px] mt-1 max-w-2xl">{sub}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2 shrink-0 max-sm:w-full">{actions}</div>}
+      {actions && <div className="page-head-actions">{actions}</div>}
     </header>
   );
 }

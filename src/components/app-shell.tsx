@@ -40,7 +40,6 @@ const NAV: NavItem[] = [
   { href: '/people', label: 'People', short: 'People', icon: 'people' },
 
   { href: '/analytics/month', label: 'This month', short: 'Month', icon: 'analytics', group: 'Understand' },
-  { href: '/analytics/lifetime', label: 'Lifetime', short: 'Lifetime', icon: 'invest' },
   { href: '/goals', label: 'Goals', short: 'Goals', icon: 'target' },
 ];
 
@@ -53,7 +52,7 @@ const NAV: NavItem[] = [
 const MOBILE_TABS: NavItem[] = [
   { href: '/dashboard', label: 'Dashboard', short: 'Home', icon: 'dashboard' },
   { href: '/expenses', label: 'Transactions', short: 'Ledger', icon: 'ledger' },
-  { href: '/analytics/month', label: 'Insights', short: 'Insights', icon: 'analytics' },
+  { href: '/analytics/month', label: 'This month', short: 'Month', icon: 'analytics' },
   { href: '/goals', label: 'Goals', short: 'Goals', icon: 'target' },
   { href: '/people', label: 'People', short: 'People', icon: 'people' },
 ];
@@ -65,17 +64,20 @@ const DESK_TABS: NavItem[] = [
   { href: '/income', label: 'Income', short: 'Income', icon: 'cash' },
   { href: '/people', label: 'People', short: 'People', icon: 'people' },
   { href: '/analytics/month', label: 'This month', short: 'Month', icon: 'analytics' },
-  { href: '/analytics/lifetime', label: 'Lifetime', short: 'Lifetime', icon: 'invest' },
   { href: '/goals', label: 'Goals', short: 'Goals', icon: 'target' },
   { href: '/settings', label: 'Settings', short: 'Settings', icon: 'settings' },
 ];
 
 type ShellCtx = {
   openAdd: (existing?: Expense) => void;
+  /** Put money straight into one goal: amount, date, note, done. */
+  openGoalAdd: (goal: { id: string; name: string }) => void;
+  /** Take money back out of a goal. */
+  openGoalWithdraw: (goal: { id: string; name: string; savedMinor: number }) => void;
   toast: (message: string, tone?: 'success' | 'error', action?: ToastAction) => void;
 };
 
-const Ctx = createContext<ShellCtx>({ openAdd: () => {}, toast: () => {} });
+const Ctx = createContext<ShellCtx>({ openAdd: () => {}, openGoalAdd: () => {}, openGoalWithdraw: () => {}, toast: () => {} });
 
 export const useShell = () => useContext(Ctx);
 
@@ -84,6 +86,7 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
   const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | undefined>();
+  const [goalTarget, setGoalTarget] = useState<{ id: string; name: string; withdraw?: boolean; savedMinor?: number } | undefined>();
 
   /* A sheet that survives a route change is a sheet floating over the wrong
      screen. Anything inside it that navigates — "Add an income source", say —
@@ -97,6 +100,17 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
 
   const openAdd = useCallback((existing?: Expense) => {
     setEditing(existing);
+    setGoalTarget(undefined);
+    setAddOpen(true);
+  }, []);
+  const openGoalWithdraw = useCallback((goal: { id: string; name: string; savedMinor: number }) => {
+    setEditing(undefined);
+    setGoalTarget({ ...goal, withdraw: true });
+    setAddOpen(true);
+  }, []);
+  const openGoalAdd = useCallback((goal: { id: string; name: string }) => {
+    setEditing(undefined);
+    setGoalTarget(goal);
     setAddOpen(true);
   }, []);
 
@@ -129,7 +143,7 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }));
 
   return (
-    <Ctx.Provider value={{ openAdd, toast }}>
+    <Ctx.Provider value={{ openAdd, openGoalAdd, openGoalWithdraw, toast }}>
       <InspectorProvider>
         <div className="flex min-h-dvh">
           <div className="flex-1 min-w-0 flex flex-col">
@@ -282,12 +296,13 @@ export function AppShell({ user, children }: { user: { name: string; email: stri
         <Modal
           open={addOpen}
           onClose={() => setAddOpen(false)}
-          title={editing ? 'Edit transaction' : 'Add transaction'}
+          title={editing ? 'Edit transaction' : goalTarget ? (goalTarget.withdraw ? `Take out of ${goalTarget.name}` : `Add to ${goalTarget.name}`) : 'Add transaction'}
           wide={!!editing}
         >
           <AddTransaction
-            key={editing?.id ?? 'new'}
+            key={editing?.id ?? (goalTarget ? `${goalTarget.id}${goalTarget.withdraw ? '-out' : ''}` : 'new')}
             existing={editing}
+            goal={goalTarget}
             onSaved={(msg, keepOpen) => {
               if (msg) toast(msg);
               if (!keepOpen) setAddOpen(false);

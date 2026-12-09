@@ -14,7 +14,6 @@ import {
   Card,
   Delta,
   EmptyState,
-  HeroFigure,
   Insight,
   ListSkeleton,
   Modal,
@@ -25,13 +24,15 @@ import {
   StatStrip,
 } from '@/components/ui';
 import { MonthPicker } from '@/components/month-picker';
-import { InsightsTabs } from '@/components/insights-tabs';
-import { DayBars, DeltaBar, Donut, FlowCurve, SegmentLegend, ShareBar, WeekdayBars } from '@/components/graph';
+import { DayBars, DeltaBar, FlowCurve, ShareBar, WeekdayBars, type FlowPoint } from '@/components/graph';
+import { CategoryLifetime } from '@/components/category-lifetime';
+import { PeopleFilter } from '@/components/people-filter';
+import type { Transaction } from '@/lib/transactions';
 import { BreakdownList } from '@/components/breakdown';
 import { useShell } from '@/components/app-shell';
 import { useInspector } from '@/components/inspector';
 import { CategoryIcon } from '@/components/icons';
-import { CountMoney, InlineEdit, useCrossing, useGrowClass, useMotionOk, usePulseOnChange } from '@/components/motion';
+import { Collapse, CountMoney, InlineEdit, useCrossing, useGrowClass, useMotionOk, usePulseOnChange } from '@/components/motion';
 import { useSaveCategory } from '@/components/plan-cards';
 
 export default function AnalyticsPage() {
@@ -64,8 +65,10 @@ function AnalyticsInner() {
      sizes. Starts from ?tab= — where the dashboard's Typical entry lands. */
   const [tab, setTab] = useState<CloserTab>(() => {
     const t = search.get('tab');
-    return t === 'sizes' || t === 'trends' ? t : 'rhythm';
+    return t === 'sizes' || t === 'trends' || t === 'rhythm' || t === 'people' ? t : 'categories';
   });
+  /* The day picked on the curve, whose entries are shown under it. */
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
   const { openPerson, openCategory } = useInspector();
 
   const { start, end } = monthRange(month);
@@ -87,235 +90,223 @@ function AnalyticsInner() {
   const f = flow.data;
   const filtered = personIds.length > 0;
 
+  /* The two ways of slicing the month, as the first two tabs. */
+  const categoriesNode = (
+    <div className="p-4 sm:p-5">
+      {/* The person filter reshapes the categories — the one place crossing the two is worth asking.
+          Two choices on the surface; the names are behind the second, in a sheet. */}
+      <div className="mb-5">
+        <PeopleFilter people={people.data?.items ?? []} selected={personIds} onChange={setPersonIds} />
+      </div>
+      {!cats.data ? (
+        <ListSkeleton rows={5} />
+      ) : cats.data.items.length ? (
+        <>
+          <CategoryLifetime
+            items={cats.data.items}
+            onPick={(id) => setDrill(cats.data!.items.find((c) => c.categoryId === id) ?? null)}
+          />
+          {f && !filtered && (
+            <p className="muted text-[12.5px] mt-5">
+              Three categories carry <span className="num">{Math.round(f.concentration.top3Share * 100)}%</span> of the month,
+              spread across <span className="num">{f.concentration.activeCategories}</span> in use.
+            </p>
+          )}
+        </>
+      ) : (
+        <EmptyState compact title="No data for this period" />
+      )}
+    </div>
+  );
+
+  const peopleNode = (
+    <div className="p-4 sm:p-5">
+      {!ppl.data ? (
+        <ListSkeleton rows={5} />
+      ) : ppl.data.people.length ? (
+        <>
+          <BreakdownList
+            items={ppl.data.people.map((p) => ({
+              id: p.personId,
+              name: p.name,
+              color: p.color,
+              totalMinor: p.totalMinor,
+              count: p.count,
+            }))}
+            onPick={openPerson}
+          />
+          {ppl.data.unassignedMinor > 0 && (
+            <div className="flex items-baseline justify-between gap-3 mt-3 pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
+              <span className="text-[13px] muted">Nobody tagged</span>
+              <Money minor={ppl.data.unassignedMinor} className="text-[13px] font-semibold" />
+            </div>
+          )}
+          <p className="muted text-[12px] mt-4 leading-relaxed">
+            Each person&rsquo;s share of the same <span className="num">{formatINR(ppl.data.grandTotalMinor)}</span>. A ₹75
+            dinner with three people puts ₹25 against each.
+          </p>
+        </>
+      ) : (
+        <EmptyState compact title="No people tagged yet" />
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-6">
-      <div className="lg:hidden">
-        <InsightsTabs />
-      </div>
-
       <PageHeader
         eyebrow="This month"
         title={monthLabel(month)}
         actions={<MonthPicker month={month} onChange={setMonth} />}
       />
 
-      {/* ---------- The month, and its pace ----------
-          The bloom takes the colour of the comparison beside the figure:
-          coral when the month is running ahead of the last, green when it is
-          running behind. */}
+      {/* ---------- The month: the headline, four facts, and the curve ----------
+          One card. On the left what the month is and four things worth knowing about it; on the
+          right the curve, drawn quietly. A tap on the line picks a day and its entries open right
+          under it. */}
       <Card
         className={`!p-5 sm:!p-6 glow-card bloom-lg ${
           f?.pace.deltaPct == null ? '' : f.pace.deltaPct > 0 ? 'bloom-danger' : 'bloom-credit'
         }`}
       >
-        <div className="relative grid grid-cols-1 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)] gap-6 lg:gap-8 items-start">
-          <div>
+        <div className="relative grid grid-cols-1 lg:grid-cols-[minmax(0,17.5rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] gap-x-10 gap-y-6 items-start">
+          <div className="lg:col-start-1 lg:row-start-1">
             {f ? (
               <>
-                {/* Icon tile and a two-line label, as the reference heads its
-                    hero — "Total spent" alone does not say which direction the
-                    money went. */}
-                <div className="flex items-start justify-between gap-3 mb-4">
-                  <span className="flex items-center gap-2.5">
-                    {/* Flat, not lit. The reference spends its glow on the
-                        goal ring and the primary pill — a label tile is
-                        furniture, and lighting it competes with the figure. */}
-                    <span className="icon-tile" style={{ color: 'var(--accent)' }}>
-                      <span className="text-[17px] font-bold">₹</span>
-                    </span>
-                    <span className="min-w-0">
-                      <span className="micro block whitespace-nowrap">Net outflow</span>
-                      <span className="text-[14px] font-semibold whitespace-nowrap">Total spent</span>
-                    </span>
-                  </span>
-                  <Delta pct={f.pace.deltaPct} suffix="vs last month" />
-                </div>
-
+                <p className="label mb-2">Total spent</p>
                 <p className="flex items-baseline gap-2">
                   <CountMoney
                     minor={f.pace.spentMinor}
                     className="text-[2.4rem] sm:text-[2.7rem] font-bold leading-none tracking-tight"
                   />
-                  <span className="micro">INR</span>
+                </p>
+                <div className="mt-3 flex items-center gap-2.5 flex-wrap">
+                  <Delta pct={f.pace.deltaPct} suffix="vs last month" />
+                </div>
+                <p className="muted text-[12.5px] mt-2.5">
+                  <span className="num">{formatINR(f.pace.perDayMinor)}</span> a day ·{' '}
+                  <span className="num">{f.tickets.count}</span> {f.tickets.count === 1 ? 'transaction' : 'transactions'}
                 </p>
 
-                <p className="muted text-[12.5px] mt-2.5 flex items-center gap-1.5">
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ background: 'var(--accent)' }}
-                    aria-hidden
-                  />
-                  <span className="num">{f.tickets.count}</span> transactions recorded ·{' '}
-                  <span className="num">{formatINR(f.pace.perDayMinor)}</span> a day
-                </p>
-                {/*
-                  Four figures in wells, each with the one line that makes it
-                  mean something. A bare dl of four amounts made the reader
-                  work out for themselves whether ₹20,764 was good news.
-                */}
-                <div className="grid grid-cols-2 gap-3 mt-5 rounded-xl p-3" style={{ background: 'var(--surface-2)' }}>
-                  <SubStat
-                    label={f.isCurrentMonth ? 'Last month by today' : 'The month before'}
-                    minor={f.pace.prevSameDayMinor}
-                    note={
-                      f.pace.deltaPct == null
-                        ? 'nothing to compare'
-                        : `${f.pace.spentMinor >= f.pace.prevSameDayMinor ? '+' : '−'}${formatINR(
-                            Math.abs(f.pace.spentMinor - f.pace.prevSameDayMinor),
-                          )} ${f.pace.spentMinor >= f.pace.prevSameDayMinor ? 'faster' : 'slower'} pace`
-                    }
-                    tone={
-                      f.pace.deltaPct == null
-                        ? undefined
-                        : f.pace.spentMinor >= f.pace.prevSameDayMinor
-                          ? 'var(--rule-red)'
-                          : 'var(--credit)'
-                    }
-                  />
-                  {f.isCurrentMonth && (
-                    <SubStat
-                      label="Projected month end"
-                      minor={f.pace.projectedMinor}
-                      note={
-                        f.pace.projectedMinor > f.pace.prevFullMinor && f.pace.prevFullMinor > 0
-                          ? 'above last month'
-                          : 'at the current rate'
-                      }
-                      tone={
-                        f.pace.projectedMinor > f.pace.prevFullMinor && f.pace.prevFullMinor > 0
-                          ? 'var(--rule-red)'
-                          : undefined
-                      }
-                    />
-                  )}
-                  <SubStat
-                    label={`First half (1–${Math.ceil(f.pace.monthDays / 2)})`}
-                    minor={f.halves.firstMinor}
-                    note={
-                      f.pace.spentMinor > 0
-                        ? `${Math.round((f.halves.firstMinor / f.pace.spentMinor) * 100)}% of total spend`
-                        : undefined
-                    }
-                  />
-                  <SubStat
-                    label={`Second half (${Math.ceil(f.pace.monthDays / 2) + 1}–${f.pace.monthDays})`}
-                    minor={f.halves.secondMinor}
-                    note={
-                      f.halves.secondMinor === 0 && f.isCurrentMonth
-                        ? 'not reached yet'
-                        : f.halves.secondMinor < f.halves.firstMinor
-                          ? 'pace slowed down'
-                          : 'pace picked up'
-                    }
-                    tone={
-                      f.halves.secondMinor === 0 && f.isCurrentMonth
-                        ? undefined
-                        : f.halves.secondMinor < f.halves.firstMinor
-                          ? 'var(--credit)'
-                          : 'var(--rule-red)'
-                    }
-                  />
-                </div>
               </>
             ) : (
-              <ListSkeleton rows={4} />
+              <ListSkeleton rows={5} />
             )}
           </div>
 
-          <div className="min-w-0">
+          <div className="min-w-0 lg:col-start-2 lg:row-start-1 lg:row-span-2">
             {f && f.cumulative.length >= 2 ? (
               <>
-                <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-                  <div>
-                    <span className="flex items-center gap-2">
-                      <h3 className="text-[15px] font-semibold">Flow curve</h3>
-                      <span className="badge badge-neutral">Cumulative</span>
-                    </span>
-                    <p className="muted text-[12px] mt-0.5">
-                      This month&rsquo;s trajectory against the last
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-4 text-[11px]">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="w-4 h-[3px] rounded" style={{ background: 'var(--accent)' }} />
-                      {monthLabel(month).split(' ')[0]}{' '}
-                      <span className="num muted">
-                        ({formatINR(f.pace.spentMinor, { compact: true })})
-                      </span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 muted">
-                      <span
-                        className="w-4 h-[3px] rounded"
-                        style={{
-                          background:
-                            'repeating-linear-gradient(90deg, var(--text-muted) 0 3px, transparent 3px 6px)',
-                        }}
-                      />
-                      Last{' '}
-                      <span className="num">({formatINR(f.pace.prevFullMinor, { compact: true })})</span>
-                    </span>
-                  </div>
-                </div>
-                <FlowCurve dated points={f.cumulative} monthDays={f.pace.monthDays} height={210} />
-                <p className="muted text-[12px] mt-3 leading-relaxed">
-                  Solid is this month, dashed is last month at the same point. Where the solid line pulls above the
-                  dashed one is where the extra money went.
+                <h3 className="text-[15px] font-semibold mb-4">Flow curve</h3>
+                <FlowCurve
+                  clean
+                  dated
+                  live={f.isCurrentMonth}
+                  names={{
+                    current: monthLabel(month).split(' ')[0],
+                    previous: monthLabel(shiftMonth(month, -1)).split(' ')[0],
+                  }}
+                  points={f.cumulative}
+                  monthDays={f.pace.monthDays}
+                  height={240}
+                  onSelect={(p) => setPickedDay((d) => (d === p.date ? null : p.date))}
+                  pinned={pickedDay}
+                />
+                <p className="muted text-[12px] mt-3">
+                  Green is where you are under last month, red where you are over. Tap the line to see a day.
                 </p>
+                <Collapse open={!!pickedDay}>
+                  {pickedDay && (
+                    <DayPanel date={pickedDay} points={f.cumulative} onClose={() => setPickedDay(null)} />
+                  )}
+                </Collapse>
               </>
             ) : (
               <EmptyState title="Not enough data yet" hint="Two days of spending draws the first curve." />
             )}
           </div>
+          <div className="lg:col-start-1 lg:row-start-2">
+            {f && (
+              <>
+                {/* Four things the headline does not say. */}
+                <ul className="grid grid-cols-2 gap-x-5 lg:grid-cols-1 lg:border-t" style={{ borderColor: 'var(--border)' }}>
+                  {(
+                    [
+                      {
+                        label: f.isCurrentMonth ? 'Where you will land' : 'Month total',
+                        value: formatINR(f.isCurrentMonth ? f.pace.projectedMinor : f.pace.spentMinor),
+                        sub:
+                          f.pace.prevFullMinor > 0
+                            ? `${(f.isCurrentMonth ? f.pace.projectedMinor : f.pace.spentMinor) > f.pace.prevFullMinor ? 'above' : 'below'} last month's ${formatINR(f.pace.prevFullMinor, { compact: true })}`
+                            : f.isCurrentMonth
+                              ? 'at the current rate'
+                              : undefined,
+                        tone:
+                          f.isCurrentMonth && f.pace.prevFullMinor > 0 && f.pace.projectedMinor > f.pace.prevFullMinor
+                            ? 'var(--rule-red)'
+                            : undefined,
+                      },
+                      {
+                        label: 'Pace',
+                        value: f.pace.deltaPct != null ? `${f.pace.deltaPct > 0 ? '+' : ''}${f.pace.deltaPct.toFixed(1)}%` : '—',
+                        sub:
+                          f.pace.deltaPct != null
+                            ? `${formatINR(Math.abs(f.pace.spentMinor - f.pace.prevSameDayMinor), { compact: true })} ${
+                                f.pace.spentMinor >= f.pace.prevSameDayMinor ? 'faster' : 'slower'
+                              } than ${monthLabel(shiftMonth(month, -1)).split(' ')[0]} by now`
+                            : 'nothing to compare',
+                        tone: f.pace.deltaPct == null ? undefined : f.pace.deltaPct > 0 ? 'var(--rule-red)' : 'var(--credit)',
+                        onClick: () => setMonth(shiftMonth(month, -1)),
+                      },
+                      {
+                        label: 'Biggest day',
+                        value: formatINR(f.cadence.busiest?.totalMinor ?? 0),
+                        sub: f.cadence.busiest ? dayLabel(f.cadence.busiest.date) : undefined,
+                        onClick: f.cadence.busiest ? () => setPickedDay(f.cadence.busiest!.date) : undefined,
+                      },
+                      {
+                        label: 'Typical entry',
+                        value: formatINR(f.tickets.medianMinor),
+                        sub: `median of ${f.tickets.count} · mean ${formatINR(f.tickets.averageMinor)}`,
+                        onClick:
+                          f.tickets.count > 0
+                            ? () => {
+                                setTab('sizes');
+                                document.getElementById('closer-look')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              }
+                            : undefined,
+                      },
+                    ] as { label: string; value: string; sub?: string; tone?: string; onClick?: () => void }[]
+                  ).map((r) => {
+                    const body = (
+                      <>
+                        <span className="flex flex-col gap-0.5 lg:flex-row lg:items-baseline lg:justify-between lg:gap-3">
+                          <span className="text-[12.5px] lg:text-[13px] muted">{r.label}</span>
+                          <span className="num text-[17px] lg:text-[15px] font-semibold" style={r.tone ? { color: r.tone } : undefined}>
+                            {r.value}
+                          </span>
+                        </span>
+                        {r.sub && <span className="muted text-[11.5px] leading-snug block mt-1 lg:mt-0.5 lg:text-right">{r.sub}</span>}
+                      </>
+                    );
+                    return (
+                      <li key={r.label} className="border-t lg:border-t-0 lg:border-b" style={{ borderColor: 'var(--border)' }}>
+                        {r.onClick ? (
+                          <button type="button" className="row w-full text-left py-3.5 lg:py-3" onClick={r.onClick}>
+                            {body}
+                          </button>
+                        ) : (
+                          <div className="py-3.5 lg:py-3">{body}</div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+          </div>
         </div>
       </Card>
-
-      {/* ---------- Headline figures ----------
-          One surface split by hairlines. Four separate cards read as four
-          unrelated things; these are four readings of the same month. */}
-      <StatStrip
-        items={[
-          {
-            label: 'Daily average',
-            minor: f?.pace.perDayMinor ?? 0,
-            sub: f ? `calculated over ${f.pace.elapsedDays} active days` : undefined,
-            icon: <StatMark>≡</StatMark>,
-          },
-          {
-            label: 'Vs last month',
-            value: s?.changePct != null ? `${s.changePct > 0 ? '+' : ''}${s.changePct.toFixed(1)}%` : '—',
-            sub: s ? `${monthLabel(s.previousMonth.month).split(' ')[0]}: ${formatINR(s.previousMonth.totalMinor)}` : undefined,
-            tone: s?.changePct == null ? undefined : s.changePct > 0 ? 'var(--rule-red)' : 'var(--credit)',
-            icon: <StatMark>↗</StatMark>,
-            /* The month it is compared against, one tap away. */
-            onClick: () => setMonth(shiftMonth(month, -1)),
-          },
-          {
-            label: 'Biggest day',
-            minor: f?.cadence.busiest?.totalMinor ?? 0,
-            sub: f?.cadence.busiest ? dayLabel(f.cadence.busiest.date) : undefined,
-            meter:
-              f && f.pace.spentMinor > 0 && f.cadence.busiest
-                ? f.cadence.busiest.totalMinor / f.pace.spentMinor
-                : undefined,
-            meterTone: 'var(--hi)',
-            icon: <StatMark>◎</StatMark>,
-            href: f?.cadence.busiest ? `/expenses?day=${f.cadence.busiest.date}` : undefined,
-          },
-          {
-            label: 'Typical entry',
-            minor: f?.tickets.medianMinor ?? 0,
-            sub: f ? `median of ${f.tickets.count} · mean ${formatINR(f.tickets.averageMinor)}` : undefined,
-            icon: <StatMark>◨</StatMark>,
-            onClick:
-              f && f.tickets.count > 0
-                ? () => {
-                    setTab('sizes');
-                    document.getElementById('closer-look')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }
-                : undefined,
-          },
-        ]}
-      />
 
       {/*
         ---------- Budgets ----------
@@ -326,245 +317,56 @@ function AnalyticsInner() {
       */}
       <BudgetSection month={month} />
 
-      {/* ---------- Where it went ----------
-          Category and person are two ways of slicing the same month, so they
-          share one card — each half as tall as the taller, rather than two
-          cards ending at different heights. The person chips reshape the
-          category half only; they sit on it, not above both. */}
-      <div>
-        <SectionHead
-          label="Where it went"
-          action={
-            filtered ? (
-              <button className="tag" onClick={() => setPersonIds([])}>
-                Clear person filter ×
-              </button>
-            ) : undefined
-          }
-        />
-        <Card className="!p-0 overflow-clip">
-          <div className="grid grid-cols-1 lg:grid-cols-2">
-            <div className="p-4 sm:p-5 min-w-0">
-              <div className="flex items-start justify-between gap-3 mb-3">
-                <div>
-                  <h3 className="text-[15px] font-semibold">By category</h3>
-                  <p className="muted text-[12px] mt-0.5">Category distribution breakdown</p>
-                </div>
-                {cats.data && cats.data.items.length > 0 && (
-                  <span className="micro shrink-0">Top {Math.min(5, cats.data.items.length)} segments</span>
-                )}
-              </div>
-
-              {/* The person filter reshapes the category view — the one place
-                  where crossing the two dimensions is a question worth asking. */}
-              <div className="scroll-x flex gap-2 pb-2 mb-4 -mx-1 px-1">
-                <button className="chip shrink-0" data-selected={!filtered} onClick={() => setPersonIds([])}>
-                  Everyone
-                </button>
-                {people.data?.items.map((p) => (
-                  <button
-                    key={p.id}
-                    className="chip shrink-0"
-                    data-selected={personIds.includes(p.id)}
-                    onClick={() =>
-                      setPersonIds((x) => (x.includes(p.id) ? x.filter((y) => y !== p.id) : [...x, p.id]))
-                    }
-                  >
-                    {p.name}
-                  </button>
-                ))}
-                <button
-                  className="chip shrink-0"
-                  data-selected={personIds.includes('none')}
-                  onClick={() =>
-                    setPersonIds((x) => (x.includes('none') ? x.filter((y) => y !== 'none') : [...x, 'none']))
-                  }
-                >
-                  Nobody tagged
-                </button>
-              </div>
-
-              {!cats.data ? (
-                <ListSkeleton rows={5} />
-              ) : cats.data.items.length ? (
-                <>
-                  <div className="flex flex-col sm:flex-row items-center gap-5 sm:gap-7">
-                    <Donut
-                      ranked
-                      data={cats.data.items.slice(0, 6).map((c) => ({
-                        name: c.name,
-                        totalMinor: c.totalMinor,
-                        color: c.color,
-                      }))}
-                      size={160}
-                      centreLabel={filtered ? 'Filtered' : '100%'}
-                    />
-                    <SegmentLegend
-                      items={cats.data.items.slice(0, 5).map((c) => ({
-                        id: c.categoryId,
-                        name: c.name,
-                        totalMinor: c.totalMinor,
-                        share: c.share,
-                      }))}
-                      onPick={(id) => setDrill(cats.data!.items.find((c) => c.categoryId === id) ?? null)}
-                    />
-                  </div>
-
-                  {f && !filtered && (
-                    <div className="mt-5 pt-4 border-t space-y-3" style={{ borderColor: 'var(--border)' }}>
-                      <Insight tone={f.concentration.top3Share > 0.8 ? 'warn' : undefined}>
-                        Three categories carry{' '}
-                        <span className="num">{Math.round(f.concentration.top3Share * 100)}%</span> of the month,
-                        spread across <span className="num">{f.concentration.activeCategories}</span> in use.
-                      </Insight>
-                      <p className="muted text-[12px]">Tap a category to see the transactions behind it.</p>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <EmptyState compact title="No data for this period" />
-              )}
-            </div>
-
-            {/* ---------- Who it was with ---------- */}
-            <div
-              className="p-4 sm:p-5 min-w-0 border-t lg:border-t-0 lg:border-l"
-              style={{ borderColor: 'var(--border)' }}
-            >
-              <h3 className="text-[15px] font-semibold">Who it was with</h3>
-              <p className="muted text-[12px] mt-0.5 mb-4">Each person&rsquo;s share of the month</p>
-              {!ppl.data ? (
-                <ListSkeleton rows={5} />
-              ) : ppl.data.people.length ? (
-                <>
-                  <BreakdownList
-                    items={ppl.data.people.map((p) => ({
-                      id: p.personId,
-                      name: p.name,
-                      color: p.color,
-                      totalMinor: p.totalMinor,
-                      count: p.count,
-                    }))}
-                    onPick={openPerson}
-                  />
-                  {ppl.data.unassignedMinor > 0 && (
-                    <div
-                      className="flex items-baseline justify-between gap-3 mt-3 pt-3 border-t"
-                      style={{ borderColor: 'var(--border)' }}
-                    >
-                      <span className="text-[13px] muted">Nobody tagged</span>
-                      <Money minor={ppl.data.unassignedMinor} className="text-[13px] font-semibold" />
-                    </div>
-                  )}
-                  <p className="muted text-[12px] mt-4 leading-relaxed">
-                    Each person's share of the same{' '}
-                    <span className="num">{formatINR(ppl.data.grandTotalMinor)}</span>. Category and person are two ways
-                    of slicing one month, and both partition it — a ₹75 dinner with three people puts ₹25 against each.
-                  </p>
-                </>
-              ) : (
-                <EmptyState compact title="No people tagged yet" />
-              )}
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      {/* ---------- A closer look ----------
-          The weekday rhythm, the category trends and the ticket sizes are the
+      {/* ---------- The month, read five ways ----------
+          Categories and people first; then the rhythm, the trends and the ticket sizes, the
           deeper reading of the month — asked less often than the hero or the
           budgets, so they share one card and show one at a time. Each tab
           keeps the gate its section always had. */}
-      <CloserLook flow={f} daily={daily.data?.items} openCategory={openCategory} tab={tab} onTab={setTab} />
+      <CloserLook
+        flow={f}
+        daily={daily.data?.items}
+        openCategory={openCategory}
+        tab={tab}
+        onTab={setTab}
+        categories={categoriesNode}
+        people={peopleNode}
+      />
 
       {/* ---------- Money that is not spending ----------
-          Investing and lending are both kept out of every figure above, for
-          the same reason, so they explain themselves in one card. Each half
-          still appears only when there is something to report. */}
+          Investing and lending are kept out of every figure above. They get one quiet line,
+          not a card each. */}
       {((invest.data?.monthMinor ?? 0) > 0 || (f && f.ledger.entryCount > 0)) && (
-        <div>
-          <SectionHead label="Kept out of spending" />
-          <Card className="glow-card bloom-sm bloom-credit">
-            <div className="relative">
-            {(invest.data?.monthMinor ?? 0) > 0 && (
-              <div>
-                <div className="flex items-baseline justify-between gap-3 mb-3">
-                  <span className="label mb-0">Investing, separately</span>
-                  <Link href="/investments" className="micro micro-link" style={{ color: 'var(--accent)' }}>
-                    Open
-                  </Link>
-                </div>
-                <div className="grid grid-cols-3 gap-3 sm:gap-4">
-                  <Figure
-                    label={`Put in during ${monthLabel(month).split(' ')[0]}`}
-                    minor={invest.data!.monthMinor}
-                    tone="var(--credit)"
-                  />
-                  <Figure label="Lifetime" minor={invest.data!.lifetimeMinor} />
-                  <Figure
-                    label="Share of outgoings"
-                    value={`${Math.round(
-                      (invest.data!.monthMinor /
-                        Math.max(1, invest.data!.monthMinor + invest.data!.monthSpendingMinor)) *
-                        100,
-                    )}%`}
-                    sub="of everything that left"
-                  />
-                </div>
-                <p className="muted text-[12px] mt-3 leading-relaxed max-w-2xl">
-                  Excluded from every figure above. Money into an investment left the current account but not your net
-                  worth, so counting it as spending would make the pace, the projection and the month-over-month
-                  comparison all wrong.
-                </p>
-              </div>
-            )}
-
-            {f && f.ledger.entryCount > 0 && (
-              <div
-                className={(invest.data?.monthMinor ?? 0) > 0 ? 'mt-5 pt-4 border-t' : ''}
-                style={{ borderColor: 'var(--border)' }}
-              >
-                <span className="label mb-3 block">Lending, separately</span>
-                <div className="grid grid-cols-3 gap-3 sm:gap-4">
-                  <Figure label="Lent out" minor={f.ledger.lentMinor} tone="var(--rule-red)" />
-                  <Figure label="Received" minor={f.ledger.borrowedMinor} tone="var(--credit)" />
-                  <Figure
-                    label="Net movement"
-                    minor={Math.abs(f.ledger.netMinor)}
-                    sub={f.ledger.netMinor >= 0 ? 'out of pocket' : 'into pocket'}
-                  />
-                </div>
-                <p className="muted text-[12px] mt-3 leading-relaxed max-w-2xl">
-                  None of this is counted as spending. Money lent is still yours, and money borrowed was never yours —
-                  mixing either into a month total is how a spreadsheet starts lying.
-                </p>
-              </div>
-            )}
-            </div>
-          </Card>
+        <div
+          className="flex flex-wrap items-baseline gap-x-8 gap-y-2 px-1 pt-4 border-t text-[13px]"
+          style={{ borderColor: 'var(--border)' }}
+        >
+          <span className="micro">Kept out of spending</span>
+          {(invest.data?.monthMinor ?? 0) > 0 && (
+            <Link href="/goals" className="inline-flex items-baseline gap-1.5">
+              <span className="muted">Invested</span>
+              <span className="num font-semibold" style={{ color: 'var(--credit)' }}>
+                {formatINR(invest.data!.monthMinor)}
+              </span>
+            </Link>
+          )}
+          {f && f.ledger.entryCount > 0 && (
+            <>
+              <span className="inline-flex items-baseline gap-1.5">
+                <span className="muted">Lent out</span>
+                <span className="num font-semibold" style={{ color: 'var(--rule-red)' }}>
+                  {formatINR(f.ledger.lentMinor)}
+                </span>
+              </span>
+              <span className="inline-flex items-baseline gap-1.5">
+                <span className="muted">Received</span>
+                <span className="num font-semibold" style={{ color: 'var(--credit)' }}>
+                  {formatINR(f.ledger.borrowedMinor)}
+                </span>
+              </span>
+            </>
+          )}
         </div>
       )}
-
-      {/* The long view moved to /analytics/lifetime — twelve months of bars and
-          six months of savings rate were never month-scoped, and stranding them
-          on a page with a month picker made the picker look broken. A pointer,
-          not a section, so it is drawn as one line. */}
-      <Link
-        href="/analytics/lifetime"
-        className="row flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 px-4 py-3 rounded-xl"
-        style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
-      >
-        <span className="min-w-0">
-          <span className="label mb-0 block">Trends live on their own page</span>
-          <span className="muted text-[12px] block mt-0.5 leading-relaxed">
-            Spending by month, what you keep, category totals and year-on-year — none of it changes with the month
-            picker, so none of it belongs here.
-          </span>
-        </span>
-        <span className="micro shrink-0" style={{ color: 'var(--accent)' }}>
-          Open Lifetime →
-        </span>
-      </Link>
 
       <CategoryDrilldown
         category={drill}
@@ -584,7 +386,7 @@ function AnalyticsInner() {
  * month, Entry sizes in a month with no entries — so a tab is never a door
  * to an empty room.
  */
-type CloserTab = 'rhythm' | 'trends' | 'sizes';
+type CloserTab = 'categories' | 'people' | 'rhythm' | 'trends' | 'sizes';
 
 function CloserLook({
   flow: f,
@@ -592,7 +394,11 @@ function CloserLook({
   openCategory,
   tab,
   onTab,
+  categories,
+  people,
 }: {
+  categories: ReactNode;
+  people: ReactNode;
   flow: Flow | undefined;
   daily: { date: string; totalMinor: number }[] | undefined;
   openCategory: (id: string) => void;
@@ -603,15 +409,18 @@ function CloserLook({
   const motionOk = useMotionOk();
   const router = useRouter();
 
-  const options: { value: Tab; label: string }[] = [{ value: 'rhythm', label: 'Rhythm' }];
+  const options: { value: Tab; label: string }[] = [
+    { value: 'categories', label: 'Categories' },
+    { value: 'people', label: 'People' },
+    { value: 'rhythm', label: 'Rhythm' },
+  ];
   if (f && f.momentum.some((m) => !m.isNew)) options.push({ value: 'trends', label: 'Category trends' });
   if (f && f.tickets.count > 0) options.push({ value: 'sizes', label: 'Entry sizes' });
   // A month change can take the open tab away; fall back rather than go blank.
-  const active: Tab = options.some((o) => o.value === tab) ? tab : 'rhythm';
+  const active: Tab = options.some((o) => o.value === tab) ? tab : 'categories';
 
   return (
     <div id="closer-look" className="scroll-mt-24">
-      <SectionHead label="A closer look" />
       <Card className="!p-0 overflow-clip">
         {/* Keyed on the tab, so switching fades the new contents in — once
             the page is up; the first render just appears. */}
@@ -621,6 +430,9 @@ function CloserLook({
             <Segmented options={options} value={active} onChange={onTab} />
           </div>
         )}
+
+        {active === 'categories' && categories}
+        {active === 'people' && people}
 
         {active === 'rhythm' && (
           /* Two halves of one card, stretched to the same height. The chart
@@ -799,41 +611,6 @@ function CloserLook({
         )}
         </div>
       </Card>
-    </div>
-  );
-}
-
-/** A figure with its label, for a section of a card rather than a strip. */
-function Figure({
-  label,
-  value,
-  minor,
-  sub,
-  tone,
-}: {
-  label: string;
-  value?: string;
-  /** Money, which counts when it changes; `value` for anything else. */
-  minor?: number;
-  sub?: string;
-  tone?: string;
-}) {
-  return (
-    <div className="min-w-0">
-      {/* Two lines reserved on a phone, where labels wrap at two columns. */}
-      <p className="label mb-1.5 leading-[1.35] min-h-[1.85rem] sm:min-h-0">{label}</p>
-      {minor !== undefined ? (
-        <CountMoney
-          minor={minor}
-          className="block text-[17px] sm:text-xl font-semibold truncate"
-          style={tone ? { color: tone } : undefined}
-        />
-      ) : (
-        <p className="num text-[17px] sm:text-xl font-semibold truncate" style={tone ? { color: tone } : undefined}>
-          {value}
-        </p>
-      )}
-      {sub && <p className="muted text-[11px] mt-1 truncate">{sub}</p>}
     </div>
   );
 }
@@ -1263,44 +1040,61 @@ function BudgetSection({ month }: { month: string }) {
   );
 }
 
-/** A figure in a well with the one line that makes it mean something. */
-function SubStat({
-  label,
-  minor,
-  note,
-  tone,
-}: {
-  label: string;
-  minor: number;
-  note?: string;
-  tone?: string;
-}) {
+/**
+ * A day picked on the curve: what it came to, and the entries behind it. Sits under the
+ * chart, so the line and its explanation are read together.
+ */
+function DayPanel({ date, points, onClose }: { date: string; points: FlowPoint[]; onClose: () => void }) {
+  const { data } = useSWR<{ items: Transaction[] }>(`/api/transactions${qs({ start: date, end: date, limit: 30 })}`);
+  const i = points.findIndex((p) => p.date === date);
+  const soFar = i >= 0 ? points[i].thisMinor : 0;
+  const thatDay = i >= 0 ? soFar - (points[i - 1]?.thisMinor ?? 0) : 0;
+  /* What the curve counts: spending only — not lending, not money put into investments. */
+  const items = (data?.items ?? []).filter((t) => t.kind === 'expense' && t.category?.kind !== 'investment');
+
   return (
-    <div className="min-w-0 px-1">
-      {/* Not `micro`: it uppercases and tracks out, which pushed "Projected
-          month end" past the column and left "PROJECTED MONT…" on screen. */}
-      <p className="text-[12px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-        {label}
-      </p>
-      <CountMoney minor={minor} className="block text-[17px] font-semibold mt-1" />
-      {note && (
-        <p className="text-[11px] mt-0.5 leading-snug" style={{ color: tone ?? 'var(--text-muted)' }}>
-          {note}
-        </p>
+    <div className="mt-4 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <div className="min-w-0">
+          <p className="text-[14px] font-semibold">{dayLabel(date)}</p>
+          <p className="muted text-[12.5px] mt-0.5">
+            <span className="num font-semibold" style={{ color: 'var(--text)' }}>
+              {formatINR(thatDay)}
+            </span>{' '}
+            that day · <span className="num">{formatINR(soFar)}</span> so far
+          </p>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <Link href={`/expenses?day=${date}`} className="micro micro-link" style={{ color: 'var(--accent)' }}>
+            Open day
+          </Link>
+          <button type="button" className="micro" onClick={onClose} aria-label="Close the day">
+            Close ×
+          </button>
+        </div>
+      </div>
+      {!data ? (
+        <ListSkeleton rows={2} />
+      ) : items.length ? (
+        <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>
+          {items.map((t) => (
+            <li key={`${t.kind}-${t.id}`} className="flex items-center gap-3 py-2.5">
+              {t.category && <CategoryIcon icon={t.category.icon} color={t.category.color} size={30} />}
+              <span className="min-w-0 flex-1">
+                <span className="text-[13px] block truncate">{t.note || t.category?.name || 'Entry'}</span>
+                {(t.note || t.people.length > 0) && (
+                  <span className="micro normal-case block truncate">
+                    {[t.note ? t.category?.name : null, t.people.map((p) => p.name).join(', ') || null].filter(Boolean).join(' · ')}
+                  </span>
+                )}
+              </span>
+              <Money minor={t.amountMinor} className="text-[13px] font-semibold shrink-0" />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted text-[13px] py-2">Nothing spent on this day.</p>
       )}
     </div>
-  );
-}
-
-/** The quiet glyph in a stat card's corner. Structure, not decoration. */
-function StatMark({ children }: { children: ReactNode }) {
-  return (
-    <span
-      className="w-7 h-7 rounded-lg flex items-center justify-center text-[13px]"
-      style={{ background: 'var(--surface-2)', color: 'var(--text-muted)' }}
-      aria-hidden
-    >
-      {children}
-    </span>
   );
 }

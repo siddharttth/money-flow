@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createCategorySchema } from '@/lib/validation';
+import { createCategorySchema, withdrawSchema } from '@/lib/validation';
 import { ICON_KEYS } from '@/components/icons';
 import { monthsBetween } from '@/lib/dates';
 
@@ -35,5 +35,14 @@ describe('months between two dates', () => {
   it('is one for a target inside the current month, and never negative', () => {
     expect(monthsBetween('2026-09-05', '2026-09-30')).toBe(1);
     expect(monthsBetween('2026-09-05', '2026-01-01')).toBe(0);
+  });
+});
+
+describe('taking money out of a goal', () => {
+  it('needs a positive amount and a real date', () => {
+    expect(withdrawSchema.safeParse({ amount: 500, date: '2026-12-09' }).success).toBe(true);
+    expect(withdrawSchema.safeParse({ amount: 0, date: '2026-12-09' }).success).toBe(false);
+    expect(withdrawSchema.safeParse({ amount: -5, date: '2026-12-09' }).success).toBe(false);
+    expect(withdrawSchema.safeParse({ amount: 500, date: '09-12-2026' }).success).toBe(false);
   });
 });

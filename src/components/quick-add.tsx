@@ -78,7 +78,14 @@ function tick(ms = 10) {
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(ms);
 }
 
-export function QuickAdd({ onSaved }: { onSaved: (message: string, keepOpen: boolean) => void }) {
+export function QuickAdd({
+  onSaved,
+  goal,
+}: {
+  onSaved: (message: string, keepOpen: boolean) => void;
+  /** Set when opened from a goal: amount, date and note, then straight in. */
+  goal?: { id: string; name: string; withdraw?: boolean; savedMinor?: number };
+}) {
   const { mutate } = useSWRConfig();
   const reduced = useReducedMotion();
   const { data: catData } = useSWR<{ items: Category[] }>('/api/categories');
@@ -182,6 +189,47 @@ export function QuickAdd({ onSaved }: { onSaved: (message: string, keepOpen: boo
     kind === 'expense' || kind === 'income' ? !!categoryId : kind ? personIds.length === 1 : false;
 
   /* ---------- saving ---------- */
+
+  async function saveToGoal() {
+    if (!goal || !amountOk || saving) return;
+    setSaving(true);
+    setError(null);
+    if (goal.withdraw && goal.savedMinor != null && minor > goal.savedMinor) {
+      setSaving(false);
+      setError(`Only ${formatINR(goal.savedMinor)} is saved in ${goal.name}`);
+      return;
+    }
+    try {
+      if (goal.withdraw) {
+        await api.post(`/api/funds/${goal.id}/withdrawals`, {
+          amount: Math.round(value * 100) / 100,
+          date: entryDate,
+          note: note.trim() || null,
+        });
+      } else {
+        await api.post<Expense>('/api/expenses', {
+          amount: Math.round(value * 100) / 100,
+          categoryId: goal.id,
+          expenseDate: entryDate,
+          note: note.trim() || null,
+          personIds: [],
+          lendShares: false,
+        });
+        pushRecent('categories', goal.id);
+      }
+      writeLastDate(entryDate);
+      setLastDate(entryDate);
+      await mutate((k) => typeof k === 'string' && k.startsWith('/api/'), undefined, { revalidate: true });
+      setSummary({ title: goal.withdraw ? 'Taken out of your goal' : 'Added to your goal', minor, line: goal.name });
+      tick(18);
+      go('done');
+      closeTimer.current = setTimeout(() => onSaved('', false), 2400);
+    } catch (err) {
+      setError(err instanceof RequestError ? err.message : 'Could not save this');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function save() {
     if (!kind || !amountOk || !detailsOk || saving) return;
@@ -319,7 +367,7 @@ export function QuickAdd({ onSaved }: { onSaved: (message: string, keepOpen: boo
 
   return (
     <div className="qa">
-      {step !== 'done' && (
+      {step !== 'done' && !goal && (
         <div className="flex items-center gap-3 mb-5">
           {step !== 'amount' ? (
             <button
@@ -350,12 +398,14 @@ export function QuickAdd({ onSaved }: { onSaved: (message: string, keepOpen: boo
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (amountOk) go('kind');
+              if (!amountOk) return;
+              if (goal) void saveToGoal();
+              else go('kind');
             }}
             className="space-y-6"
           >
             <div>
-              <p className="text-center muted text-[13px] mb-2">How much?</p>
+              <p className="text-center muted text-[13px] mb-2">{goal ? (goal.withdraw ? `How much out of ${goal.name}?` : `How much into ${goal.name}?`) : 'How much?'}</p>
               <div className="qa-amount">
                 <span className="qa-rupee" data-on={amountOk || undefined}>
                   ₹
@@ -425,8 +475,13 @@ export function QuickAdd({ onSaved }: { onSaved: (message: string, keepOpen: boo
             </div>
 
             <button type="submit" className="btn btn-primary w-full" style={{ height: '3.25rem' }} disabled={!amountOk}>
-              Continue
+              {goal ? (saving ? 'Saving…' : goal.withdraw ? `Take out of ${goal.name}` : `Add to ${goal.name}`) : 'Continue'}
             </button>
+            {goal && error && (
+              <p className="text-center text-[13px]" style={{ color: 'var(--rule-red)' }} role="alert">
+                {error}
+              </p>
+            )}
           </form>
         )}
 

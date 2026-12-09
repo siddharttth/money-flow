@@ -39,6 +39,52 @@ function niceMax(value: number): number {
  * FlowCurve — the month's cumulative spend against the month before.
  * ------------------------------------------------------------------ */
 
+/** A smooth, never-overshooting curve through points that only ever rise or fall together. */
+function monotone(xs: number[], ys: number[]) {
+  const n = xs.length;
+  const d: number[] = [];
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i] || 1));
+  const m: number[] = new Array(n).fill(0);
+  if (n > 1) {
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+    for (let i = 0; i < n - 1; i++) {
+      if (d[i] === 0) {
+        m[i] = 0;
+        m[i + 1] = 0;
+      } else {
+        const a = m[i] / d[i];
+        const b = m[i + 1] / d[i];
+        const h = a * a + b * b;
+        if (h > 9) {
+          const t = 3 / Math.sqrt(h);
+          m[i] = t * a * d[i];
+          m[i + 1] = t * b * d[i];
+        }
+      }
+    }
+  }
+  const at = (x: number) => {
+    let i = 0;
+    while (i < n - 2 && x > xs[i + 1]) i++;
+    const h = xs[i + 1] - xs[i] || 1;
+    const t = (x - xs[i]) / h;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * m[i + 1];
+  };
+  const path = () => {
+    let out = `M${xs[0].toFixed(1)},${ys[0].toFixed(1)}`;
+    for (let i = 0; i < n - 1; i++) {
+      const h = xs[i + 1] - xs[i];
+      out += ` C${(xs[i] + h / 3).toFixed(1)},${(ys[i] + (m[i] * h) / 3).toFixed(1)} ${(xs[i + 1] - h / 3).toFixed(1)},${(ys[i + 1] - (m[i + 1] * h) / 3).toFixed(1)} ${xs[i + 1].toFixed(1)},${ys[i + 1].toFixed(1)}`;
+    }
+    return out;
+  };
+  return { at, path };
+}
+
 export type FlowPoint = { day: number; date: string; thisMinor: number; prevMinor: number };
 
 export function FlowCurve({
@@ -55,6 +101,9 @@ export function FlowCurve({
   live = false,
   names,
   whatIf,
+  onSelect,
+  pinned,
+  clean = false,
 }: {
   points: FlowPoint[];
   monthDays: number;
@@ -70,6 +119,16 @@ export function FlowCurve({
    * Without them the chart relies on the caption around it.
    */
   names?: { current: string; previous: string };
+  /**
+   * The quiet version: a smooth line, the gap between the two months shaded instead of the
+   * area under the line, the unwritten days marked as such, and the lines labelled at their
+   * ends so there is no key to look up.
+   */
+  clean?: boolean;
+  /** A tap or click on the line picks the day under it, for a panel beside the chart to describe. */
+  onSelect?: (p: FlowPoint) => void;
+  /** The picked day's date: drawn as a pinned rule and point, so it stays after the cursor leaves. */
+  pinned?: string | null;
   /**
    * A handle on the end of the projection, for the month still under way:
    * drag it to try a daily rate for the days that are left and read where the
@@ -146,8 +205,60 @@ export function FlowCurve({
   const pctX = (day: number) => (x(day) / W) * 100;
   const pctY = (minor: number) => (y(minor) / H) * 100;
 
+  const xsAll = drawn.map((p) => x(p.day));
+  const curves = {
+    thisMinor: monotone(xsAll, drawn.map((p) => y(p.thisMinor))),
+    prevMinor: monotone(xsAll, drawn.map((p) => y(p.prevMinor))),
+  };
   const line = (key: 'thisMinor' | 'prevMinor') =>
-    drawn.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.day).toFixed(1)},${y(p[key]).toFixed(1)}`).join(' ');
+    clean
+      ? curves[key].path()
+      : drawn.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.day).toFixed(1)},${y(p[key]).toFixed(1)}`).join(' ');
+
+  /* The gap between the two months, split where they cross: green where this month is below
+     last (less spent), red where it is above. */
+  const gaps: { below: boolean; d: string }[] = [];
+  if (clean && hasPrev && xsAll.length > 1) {
+    const x0 = xsAll[0];
+    const x1 = xsAll[xsAll.length - 1];
+    const N = 140;
+    type S = { x: number; a: number; b: number };
+    let run: S[] = [];
+    let runBelow: boolean | null = null;
+    const flush = () => {
+      if (run.length > 1 && runBelow != null) {
+        const top = run.map((q) => `${q.x.toFixed(1)},${q.a.toFixed(1)}`);
+        const bot = [...run].reverse().map((q) => `${q.x.toFixed(1)},${q.b.toFixed(1)}`);
+        gaps.push({ below: runBelow, d: `M${top.join(' L')} L${bot.join(' L')} Z` });
+      }
+      run = [];
+    };
+    for (let i = 0; i <= N; i++) {
+      const xx = x0 + ((x1 - x0) * i) / N;
+      const a = curves.thisMinor.at(xx);
+      const b = curves.prevMinor.at(xx);
+      const below = a > b; // larger y is lower on screen: less spent
+      if (runBelow == null) runBelow = below;
+      if (below !== runBelow && Math.abs(a - b) > 0.0001) {
+        const prev = run[run.length - 1];
+        if (prev) {
+          const da = prev.a - prev.b;
+          const db = a - b;
+          const t = da / (da - db || 1);
+          const cx = prev.x + (xx - prev.x) * t;
+          const cy = prev.a + (a - prev.a) * t;
+          run.push({ x: cx, a: cy, b: cy });
+          flush();
+          run = [{ x: cx, a: cy, b: cy }];
+        } else {
+          flush();
+        }
+        runBelow = below;
+      }
+      run.push({ x: xx, a, b });
+    }
+    flush();
+  }
 
   const area = `${line('thisMinor')} L${x(today.day).toFixed(1)},${y(0).toFixed(1)} L${x(drawn[0].day).toFixed(1)},${y(0).toFixed(1)} Z`;
 
@@ -159,6 +270,16 @@ export function FlowCurve({
 
   const active = hover != null ? drawn[Math.min(hover, drawn.length - 1)] : null;
   const at = active ?? today;
+
+  function indexAt(clientX: number): number {
+    const box = svgRef.current?.getBoundingClientRect();
+    if (!box) return -1;
+    const ratio = (clientX - box.left) / box.width;
+    const day = Math.round(ratio * (monthDays - 1)) + 1;
+    const idx = points.findIndex((p) => p.day >= day);
+    return idx === -1 ? points.length - 1 : idx;
+  }
+  const pin = pinned ? drawn.find((p) => p.date === pinned) ?? null : null;
 
   function pointAt(clientX: number) {
     const box = svgRef.current?.getBoundingClientRect();
@@ -209,7 +330,7 @@ export function FlowCurve({
       */}
       {names && (
         <>
-          <div className="hidden sm:flex items-center gap-4 mb-3 micro">
+          <div className={`${clean ? 'hidden' : 'hidden sm:flex'} items-center gap-4 mb-3 micro`}>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-4 h-[2px] rounded-full" style={{ background: 'var(--brass)' }} />
               {names.current}
@@ -266,7 +387,12 @@ export function FlowCurve({
         onPointerUp={(e) => e.pointerType !== 'mouse' && onEnd()}
         onPointerCancel={onEnd}
         onPointerLeave={(e) => e.pointerType === 'mouse' && setHover(null)}
-        style={{ touchAction: 'pan-y', display: 'block', ...(fill ? { flex: '1 1 auto', minHeight: height } : null) }}
+        onClick={(e) => {
+          if (!onSelect) return;
+          const i = indexAt(e.clientX);
+          if (i >= 0) onSelect(points[i]);
+        }}
+        style={{ touchAction: 'pan-y', display: 'block', cursor: onSelect ? 'pointer' : undefined, ...(fill ? { flex: '1 1 auto', minHeight: height } : null) }}
       >
         <defs>
           <linearGradient id={`fill-${gid}`} x1="0" y1="0" x2="0" y2="1">
@@ -276,23 +402,55 @@ export function FlowCurve({
           </linearGradient>
         </defs>
 
-        {/* Three quiet gridlines, no axis frame. */}
-        {[0, 0.5, 1].map((t) => (
-          <line
-            key={t}
-            x1={PAD.left}
-            x2={W - PAD.right}
-            y1={y(max * t)}
-            y2={y(max * t)}
-            stroke="var(--border)"
-            strokeWidth="1"
-            vectorEffect="non-scaling-stroke"
+        {clean ? (
+          /* Week dividers, barely there, in place of horizontal lines — the month is read left to right. */
+          [8, 15, 22, 29]
+            .filter((d) => d < monthDays)
+            .map((d) => (
+              <line
+                key={d}
+                x1={x(d)}
+                x2={x(d)}
+                y1={PAD.top}
+                y2={H - PAD.bottom}
+                stroke="var(--border)"
+                strokeWidth="1"
+                strokeDasharray="1 5"
+                vectorEffect="non-scaling-stroke"
+                opacity="0.8"
+              />
+            ))
+        ) : (
+          /* Three quiet gridlines, no axis frame. */
+          [0, 0.5, 1].map((t) => (
+            <line
+              key={t}
+              x1={PAD.left}
+              x2={W - PAD.right}
+              y1={y(max * t)}
+              y2={y(max * t)}
+              stroke="var(--border)"
+              strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))
+        )}
+
+        {/* The days still to come: the same surface, a shade apart, so "not yet" reads as a place. */}
+        {clean && projecting && live && (
+          <rect
+            x={x(today.day)}
+            y={PAD.top}
+            width={Math.max(0, x(monthDays) - x(today.day))}
+            height={H - PAD.top - PAD.bottom}
+            fill="var(--text)"
+            opacity="0.028"
           />
-        ))}
+        )}
 
         {/* The part that has not happened yet, shaded faintly under the
             run-out — "this is a projection" readable before any figure is. */}
-        {projecting && live && (
+        {projecting && live && !clean && (
           <path d={projArea} fill={tryRate != null ? 'var(--accent)' : 'var(--brass)'} opacity={tryRate != null ? 0.1 : 0.06} />
         )}
 
@@ -311,7 +469,13 @@ export function FlowCurve({
           />
         )}
 
-        <path d={area} fill={`url(#fill-${gid})`} />
+        {clean ? (
+          gaps.map((g, i) => (
+            <path key={i} d={g.d} fill={g.below ? 'var(--credit)' : 'var(--rule-red)'} opacity={g.below ? 0.2 : 0.24} />
+          ))
+        ) : (
+          <path d={area} fill={`url(#fill-${gid})`} />
+        )}
         {/* Drawn twice: a soft wide pass underneath for the bloom, then the
             crisp line on top. An SVG filter would blur the whole layer and
             cost a compositor pass on every hover frame. */}
@@ -345,6 +509,19 @@ export function FlowCurve({
             stroke="var(--border-strong)"
             strokeWidth="1"
             vectorEffect="non-scaling-stroke"
+          />
+        )}
+
+        {pin && (
+          <line
+            x1={x(pin.day)}
+            x2={x(pin.day)}
+            y1={PAD.top}
+            y2={H - PAD.bottom}
+            stroke="var(--accent)"
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+            opacity="0.8"
           />
         )}
 
@@ -390,8 +567,45 @@ export function FlowCurve({
       <span
         aria-hidden
         className={`absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full pointer-events-none ${live ? 'pulse-dot' : ''}`}
-        style={{ left: `${pctX(today.day)}%`, top: `${pctY(today.thisMinor)}%`, background: 'var(--brass)' }}
+        style={{
+          left: `${pctX(today.day)}%`,
+          top: `${pctY(today.thisMinor)}%`,
+          background: 'var(--brass)',
+          ...(clean ? { boxShadow: '0 0 0 4px color-mix(in srgb, var(--brass) 22%, transparent), 0 0 16px 2px color-mix(in srgb, var(--brass) 55%, transparent)' } : null),
+        }}
       />
+      {clean && projecting && live && (
+        <>
+          <span
+            aria-hidden
+            className="absolute -translate-x-1/2 pointer-events-none whitespace-nowrap micro"
+            style={{ left: `${(pctX(today.day) + pctX(monthDays)) / 2}%`, top: '10%', opacity: 0.7 }}
+          >
+            {monthDays - today.day} days to go
+          </span>
+          <span
+            aria-hidden
+            className="hidden sm:block absolute -translate-x-full -translate-y-full pointer-events-none whitespace-nowrap rounded-md px-2 py-1 text-[11.5px]"
+            style={{
+              left: `${Math.min(99, pctX(monthDays))}%`,
+              top: `${pctY(Math.min(max, projEnd))}%`,
+              marginTop: '-8px',
+              background: 'var(--surface-2)',
+              border: '1px solid var(--border)',
+            }}
+          >
+            <span className="muted">lands </span>
+            <span className="num font-semibold">≈ {formatINR(Math.round((today.thisMinor / Math.max(1, today.day)) * monthDays))}</span>
+          </span>
+        </>
+      )}
+      {pin && (
+        <span
+          aria-hidden
+          className="absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full pointer-events-none"
+          style={{ left: `${pctX(pin.day)}%`, top: `${pctY(pin.thisMinor)}%`, background: 'var(--accent)', border: '2px solid var(--surface)', boxShadow: '0 0 12px -1px var(--accent)' }}
+        />
+      )}
       {active && active !== today && (
         <span
           aria-hidden
@@ -475,7 +689,7 @@ export function FlowCurve({
 
       {/* Five stops rather than two ends — "Day 14" is a place, "1 … 30" is a
           range you have to measure against. */}
-      <div className="flex justify-between mt-2">
+      <div className={`flex justify-between ${clean ? 'mt-1' : 'mt-2'}`}>
         {axisDays(monthDays, today.day, dated ? points[0].date : undefined).map((d) => (
           <span
             key={d.day}

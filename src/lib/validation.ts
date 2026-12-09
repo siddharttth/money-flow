@@ -130,3 +130,10 @@ export const importCommitSchema = z.object({
 
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 export type UpdateExpenseInput = z.infer<typeof updateExpenseSchema>;
+
+/** Taking money back out of a goal. */
+export const withdrawSchema = z.object({
+  amount,
+  date: isoDate,
+  note: z.string().trim().max(500).optional().nullable(),
+});

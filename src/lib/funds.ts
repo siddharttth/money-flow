@@ -1,6 +1,6 @@
 import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { categories, expenses } from '@/db/schema';
+import { categories, expenses, goalWithdrawals } from '@/db/schema';
 import { sumToMinor } from './money';
 import { daysApart, monthRange, monthsBetween, todayISO } from './dates';
 
@@ -32,7 +32,10 @@ export type Fund = {
   targetMinor: number;
   targetDate: string | null;
 
+  /** What is in it now: everything put in, less anything taken back out. */
   savedMinor: number;
+  /** Taken back out so far — already subtracted from `savedMinor`. */
+  withdrawnMinor: number;
   remainingMinor: number;
   /** 0–1, capped at 1 so an overshoot does not draw a bar off the end. */
   progress: number;
@@ -106,9 +109,22 @@ export async function getFunds(userId: string, month: string): Promise<Fund[]> {
     )
     .orderBy(asc(categories.sortOrder), asc(categories.name));
 
+  /* Money taken back out of a goal. Read apart from the deposits, which are
+     expense rows and stay positive everywhere else in the app. */
+  const outRows = await db
+    .select({
+      categoryId: goalWithdrawals.categoryId,
+      total: sql<string>`COALESCE(SUM(${goalWithdrawals.amountMinor}), 0)`,
+    })
+    .from(goalWithdrawals)
+    .where(and(eq(goalWithdrawals.userId, userId), isNull(goalWithdrawals.deletedAt)))
+    .groupBy(goalWithdrawals.categoryId);
+  const withdrawn = new Map(outRows.map((o) => [o.categoryId, sumToMinor(o.total)]));
+
   return rows.map((r) => {
     const targetMinor = r.targetMinor ?? 0;
-    const savedMinor = sumToMinor(r.saved);
+    const withdrawnMinor = withdrawn.get(r.categoryId) ?? 0;
+    const savedMinor = Math.max(0, sumToMinor(r.saved) - withdrawnMinor);
     const remainingMinor = Math.max(0, targetMinor - savedMinor);
     const firstDate = r.first ?? null;
 
@@ -171,6 +187,7 @@ export async function getFunds(userId: string, month: string): Promise<Fund[]> {
       targetMinor,
       targetDate: r.targetDate,
       savedMinor,
+      withdrawnMinor,
       remainingMinor,
       progress: targetMinor > 0 ? Math.min(1, savedMinor / targetMinor) : 0,
       isComplete: targetMinor > 0 && savedMinor >= targetMinor,

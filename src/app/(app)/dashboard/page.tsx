@@ -1,549 +1,258 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import { useMemo } from 'react';
 import useSWR from 'swr';
-import { currentMonth, monthLabel, monthRange, shiftMonth, todayISO } from '@/lib/dates';
+import { currentMonth, monthLabel } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
-import type { Category, CategoryStat, Summary } from '@/lib/types';
-import type { Flow } from '@/lib/flow';
-import type { InvestmentSummary } from '@/lib/investments';
-import type { MonthlyPlan, Sweep } from '@/lib/plan';
+import type { MonthlyPlan, Sweep, SavedMonth } from '@/lib/plan';
+import type { CalendarDay } from '@/lib/analytics';
 import type { Fund } from '@/lib/funds';
-import type { Transaction } from '@/lib/transactions';
 import {
   Card,
-  CardSection,
-  CardStrip,
-  Delta,
+  Disclosure,
   EmptyState,
   ErrorState,
-  HeroFigure,
   ListSkeleton,
-  Money,
   PageHeader,
   SectionHead,
-  Skeleton,
-  StatStrip,
 } from '@/components/ui';
-import { CategoryBubbles, FlowCurve } from '@/components/graph';
-import { MonthPicker } from '@/components/month-picker';
-import { TransactionRow } from '@/components/tx-row';
-import { useShell } from '@/components/app-shell';
-import { NavIcon } from '@/components/icons';
-import { CountMoney, useFreshKeys, useFreshMonth, useGrowClass, usePulseOnChange } from '@/components/motion';
-import {
-  ActiveGoalCard,
-  AllocationBar,
-  Badge,
-  GoalsStrip,
-  SweepCard,
-  TallyReconciliation,
-} from '@/components/plan-cards';
+import { CategoryLifetime } from '@/components/category-lifetime';
+import { SweepCard, type LifetimeTallyRow } from '@/components/plan-cards';
+import { SpendCalendar } from '@/components/spend-calendar';
+import { useInspector } from '@/components/inspector';
+import { HomeOrb, type OrbMetric } from '@/components/home-orb';
+import { StatCards, type StatCard } from '@/components/home-cards';
+import { YearOverYear, yearsOf } from '@/components/lifetime-parts';
 
-type PeerSummary = {
-  balances: { personId: string; name: string; balanceMinor: number; lastEntryDate: string | null }[];
-  owedToMeMinor: number;
-  owedByMeMinor: number;
-  netMinor: number;
+type CategoryTotal = {
+  categoryId: string;
+  name: string;
+  icon: string;
+  color: string;
+  totalMinor: number;
+  count: number;
+  firstDate: string | null;
+};
+
+/* One drawing each; all of them are stroked paths on a 24-unit grid. */
+const GLYPH = {
+  /* a wallet with its clasp */
+  hand: 'M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4',
+  /* an arrow dropping into a tray */
+  earned: 'M12 3v11M8 10l4 4 4-4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2',
+  /* an arrow lifting out of a tray */
+  spent: 'M12 15V4M8 8l4-4 4 4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2',
+  /* a rising line on its axes */
+  invested: 'M3 3v16a2 2 0 0 0 2 2h16M7 15l4-4 3 3 6-7M16 7h4v4',
+  /* a piggy bank */
+  saved: 'M19 5c-1.5 0-2.8 1.4-3 2-3.5-1.5-11-.3-11 5 0 1.8 0 3 2 4.5V20h4v-2h3v2h4v-4c1-.5 1.7-1 2-2h2v-4h-2c0-1-.5-1.5-1-2V5zM2 9v1c0 1.1.9 2 2 2h1M16 11h.01',
 };
 
 /**
- * HOME — one question: is this month going well, and is there anything I
- * should do about it?
+ * HOME — the whole picture, over everything.
  *
- * It used to be nine blocks, three of which were Analytics at a lower density
- * — the same hero, curve, delta, stat strip, donut and person split. A daily
- * check-in that needs scrolling has failed at being a check-in, so the
- * duplicated analysis moved to the pages that exist to hold it and five blocks
- * remain:
+ *   – the dial: earned, spent, saved, invested and cash in hand, all lifetime,
+ *     one figure at a time, each with its own curve to slide along;
+ *   – the same five in cards, with their share of what was earned;
+ *   – what it has all gone on, and every day.
  *
- *   1. what the month has left       4. what the saving is for
- *   2. what needs you                5. what just happened
- *   3. the month at a glance
- *
- * And there is no month picker. Home is *now*. Browsing months belongs on
- * /analytics/month — which is also what makes "Today" and "This week" safe to
- * print, since they can no longer appear under a heading from August.
+ * The month-by-month charts are the dial's curves, so they are not drawn a
+ * second time. Activity, goals, people and a single month's breakdown live on
+ * their own pages; browsing other months is the Month tab.
  */
 export default function DashboardPage() {
   const nowMonth = currentMonth();
-  const [month, setMonth] = useState(nowMonth);
-  const { openAdd } = useShell();
-  const { start, end } = monthRange(month);
+  const { openCategory } = useInspector();
 
-  const summary = useSWR<Summary>(`/api/analytics/summary?month=${month}`);
-  const flow = useSWR<Flow>(`/api/analytics/flow?month=${month}`);
-  const plan = useSWR<MonthlyPlan & { sweep: Sweep }>(`/api/plan?month=${month}`);
-  const peers = useSWR<PeerSummary>('/api/ledger');
-  const recent = useSWR<{ items: Transaction[] }>(`/api/transactions?start=${start}&end=${end}&limit=40`);
-  const invest = useSWR<InvestmentSummary>(`/api/analytics/investments?month=${month}`);
-  const funds = useSWR<{ items: Fund[] }>(`/api/funds?month=${month}`);
-  const cats = useSWR<{ items: Category[] }>('/api/categories');
-  const catStats = useSWR<{ items: CategoryStat[] }>(`/api/analytics/categories?month=${month}`);
-  const lifetime = useSWR<{ savingsMinor: number; months: number }>('/api/analytics/lifetime');
+  const life = useSWR<LifetimeTallyRow>('/api/analytics/lifetime');
+  const plan = useSWR<MonthlyPlan & { sweep: Sweep }>(`/api/plan?month=${nowMonth}`);
+  const saved = useSWR<{ items: SavedMonth[] }>('/api/analytics/savings?months=24');
+  const funds = useSWR<{ items: Fund[] }>(`/api/funds?month=${nowMonth}`);
+  const peers = useSWR<{ netMinor: number; owedToMeMinor: number; owedByMeMinor: number }>('/api/ledger');
+  const cats = useSWR<{ items: CategoryTotal[] }>('/api/analytics/category-totals');
+  const calendar = useSWR<{ firstDate: string | null; days: CalendarDay[] }>('/api/analytics/calendar');
 
-  const s = summary.data;
-  const f = flow.data;
-  const net = peers.data?.netMinor ?? 0;
-  const monthName = monthLabel(month).split(' ')[0];
+  const rows = useMemo(() => saved.data?.items ?? [], [saved.data]);
 
+  /* ----- the orb's five figures — all of them lifetime ----- */
+  const months = life.data?.months ?? 0;
+  const avg = (minor: number) => (months > 0 ? `avg ${formatINR(Math.round(minor / months), { compact: true })}/mo` : undefined);
+  const lifeNote = months ? `across ${months} ${months === 1 ? 'month' : 'months'}` : 'since you started';
   /*
-   * The first look at a new month: the hero counts up once, a touch more
-   * deliberately than a change does, and a "New month" label shows beside
-   * the title for a moment. A real transition — a new tracking period — that
-   * used to pass without a word.
+   * CASH IN HAND, TO SPEND — what is free right now:
+   *
+   *     everything earned
+   *       − spent − invested − put in goals − lent to friends and not yet returned
+   *
+   * Borrowed money does not count: it came in, but it is not yours to spend, so it is left out
+   * of what you have. Goal deposits are inside "invested" in the books; anything taken back
+   * out of a goal is added back, so what stays subtracted is what is in the goals now.
+   *
+   * TOTAL SAVED — what you have put aside, in three parts: what is in your goals, that free
+   * cash, and what friends will give back.
    */
-  const freshMonth = useFreshMonth(nowMonth);
-  const [freshLabel, setFreshLabel] = useState(false);
-  useEffect(() => {
-    if (!freshMonth) return;
-    setFreshLabel(true);
-    const timer = setTimeout(() => setFreshLabel(false), 3300);
-    return () => clearTimeout(timer);
-  }, [freshMonth]);
+  const goalsMinor = (funds.data?.items ?? []).reduce((t, f) => t + f.savedMinor, 0);
+  const takenOutMinor = (funds.data?.items ?? []).reduce((t, f) => t + f.withdrawnMinor, 0);
+  const lentMinor = peers.data?.owedToMeMinor ?? 0;
+  const handMinor = life.data ? life.data.inMinor - life.data.outMinor - life.data.investedMinor + takenOutMinor - lentMinor : 0;
+  const savedMinor = goalsMinor + handMinor + lentMinor;
+  const parts = `${formatINR(goalsMinor, { compact: true })} in goals · ${formatINR(handMinor, { compact: true })} to spend · ${formatINR(lentMinor, { compact: true })} with friends`;
 
-  /* How far through the month's total budget the spending is — the one
-     number the header pill needs, and already on screen in Budgets. */
-  const budgetPace = useMemo(() => {
-    const spendById = new Map((catStats.data?.items ?? []).map((c) => [c.categoryId, c.totalMinor]));
-    const budgeted = (cats.data?.items ?? []).filter((c) => c.kind === 'expense' && c.monthlyBudgetMinor);
-    if (!budgeted.length) return null;
-    const limit = budgeted.reduce((sum, c) => sum + (c.monthlyBudgetMinor ?? 0), 0);
-    const spent = budgeted.reduce((sum, c) => sum + (spendById.get(c.id) ?? 0), 0);
-    return limit > 0 ? Math.round((spent / limit) * 100) : null;
-  }, [cats.data, catStats.data]);
+  const metrics = useMemo<OrbMetric[]>(() => {
+    const last12 = rows.slice(-12);
+    const names = last12.map((r) => monthLabel(r.month).split(' ')[0].slice(0, 3));
+    const L = life.data;
+    const share = (x: number) => (L && L.inMinor > 0 ? Math.round((x / L.inMinor) * 100) : null);
+    const pct = (x: number, what: string) => (share(x) != null ? `${share(x)}% of ${what}` : lifeNote);
 
-  const t = plan.data?.tally;
-  const goalCount = funds.data?.items.length ?? 0;
+    return [
+      {
+        key: 'earned',
+        label: 'Total earned',
+        sub: lifeNote,
+        valueMinor: L?.inMinor ?? 0,
+        series: last12.map((r) => r.inMinor),
+        labels: names,
+        chip: L ? avg(L.inMinor) : undefined,
+        glyph: GLYPH.earned,
+      },
+      {
+        key: 'spent',
+        label: 'Total spent',
+        sub: L ? pct(L.outMinor, 'everything earned') : lifeNote,
+        valueMinor: L?.outMinor ?? 0,
+        series: last12.map((r) => r.outMinor),
+        labels: names,
+        chip: L ? avg(L.outMinor) : undefined,
+        glyph: GLYPH.spent,
+      },
+      {
+        key: 'saved',
+        label: 'Total saved',
+        sub: parts,
+        valueMinor: savedMinor,
+        series: last12.map((r) => r.savedMinor),
+        labels: names,
+        chip: L ? avg(savedMinor) : undefined,
+        glyph: GLYPH.saved,
+      },
+      {
+        key: 'invested',
+        label: 'Total invested',
+        sub: L ? pct(L.investedMinor, 'everything earned') : lifeNote,
+        valueMinor: L?.investedMinor ?? 0,
+        series: last12.map((r) => r.investedMinor),
+        labels: names,
+        chip: L ? avg(L.investedMinor) : undefined,
+        glyph: GLYPH.invested,
+      },
+      {
+        key: 'hand',
+        label: 'Cash in hand',
+        sub: 'free to spend, after spending, investing, goals and lending',
+        valueMinor: handMinor,
+        series: last12.map((r) => r.savedMinor - r.investedMinor),
+        labels: names,
+        chip: L ? avg(handMinor) : undefined,
+        glyph: GLYPH.hand,
+      },
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lifeNote/avg derive from life.data and months
+  }, [rows, life.data, months, handMinor, savedMinor, parts]);
 
-  /* Motion for what you change, never for the page arriving (motion.tsx). */
-  const grow = useGrowClass();
-  const monthPulse = usePulseOnChange([t?.inHandMinor, f?.pace.spentMinor, s?.todayMinor]);
-  const freshRows = useFreshKeys(
-    (recent.data?.items ?? []).map((x) => `${x.kind}-${x.id}`),
-    !!recent.data && !recent.isValidating,
-  );
+  /* ----- the lifetime, in five cards ----- */
+  const cards = useMemo<StatCard[]>(() => {
+    const L = life.data;
+    if (!L) return [];
+    const share = (x: number) => (L.inMinor > 0 ? Math.round((x / L.inMinor) * 100) : null);
+    const since = L.firstMonth ? `since ${monthLabel(L.firstMonth)}` : 'since you started';
+    const per = (x: number) => (months > 0 ? `avg ${formatINR(Math.round(x / months), { compact: true })} a month` : since);
+    const mk = (key: string, label: string, glyph: string, amountMinor: number, tone: 'good' | 'bad' | 'quiet'): StatCard => {
+      const p = share(amountMinor);
+      return {
+        key,
+        label,
+        glyph,
+        amountMinor,
+        chip: p != null ? { text: `${p}%`, tone } : undefined,
+        note: p != null ? 'of everything earned' : since,
+        sub: per(amountMinor),
+      };
+    };
+    const hand = handMinor;
+    return [
+      { key: 'in', label: 'Earned', glyph: GLYPH.earned, amountMinor: L.inMinor, chip: { text: `${months} ${months === 1 ? 'month' : 'months'}`, tone: 'quiet' }, note: since, sub: per(L.inMinor) },
+      mk('out', 'Spent', GLYPH.spent, L.outMinor, 'quiet'),
+      { ...mk('kept', 'Saved', GLYPH.saved, savedMinor, savedMinor >= 0 ? 'good' : 'bad'), sub: parts },
+      mk('inv', 'Invested', GLYPH.invested, L.investedMinor, 'good'),
+      mk('hand', 'Cash in hand', GLYPH.hand, hand, hand >= 0 ? 'good' : 'bad'),
+    ];
+  }, [life.data, months, handMinor, savedMinor, parts]);
 
-  if (summary.error) return <ErrorState message={summary.error.message} onRetry={() => summary.mutate()} />;
+  if (life.error) return <ErrorState message={life.error.message} onRetry={() => life.mutate()} />;
+
+  const years = yearsOf(rows);
+  const hasHistory = (life.data?.months ?? 0) > 0;
 
   return (
     <div className="space-y-6">
-      {/*
-        The stage header. A live dot and a pace read-out rather than a static
-        eyebrow — the point of a daily check-in is that it is about right now.
-      */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span
-              className="w-2 h-2 rounded-full pulse-dot"
-              style={{ background: 'var(--accent)' }}
-              aria-hidden
-            />
-            <span className="micro">Active ledger pulse</span>
-          </div>
-          <h1 className="text-[28px] font-bold tracking-tight leading-tight flex items-center gap-3 flex-wrap">
-            {monthLabel(month)}
-            {freshLabel && month === nowMonth && (
-              <span role="status" className="fresh-month badge badge-good text-[11px]">
-                New month
-              </span>
-            )}
-          </h1>
-          <p className="muted text-[13px] mt-0.5">
-            {f && !f.isCurrentMonth ? 'Full month' : `Day ${f?.pace.elapsedDays ?? '—'} of ${f?.pace.monthDays ?? '—'}`} · pace and liquid overview
-          </p>
-        </div>
+      <PageHeader
+        eyebrow="Overview"
+        title="Your money"
+        sub="Everything you have earned, spent, invested and kept since you started."
+      />
 
-        <div className="flex items-center gap-3 self-start md:self-auto">
-        <MonthPicker month={month} onChange={setMonth} />
-        {budgetPace != null && (
-          <Link
-            href="/analytics/month#budgets"
-            className="row flex items-center gap-3 px-4 py-2 rounded-full self-start md:self-auto"
-            style={{ background: 'var(--surface)' }}
-            aria-label={`Budget pace ${budgetPace}% — open Budgets`}
-          >
-            <span className="micro">Budget pace</span>
-            <span className="w-24 h-2 rounded-full overflow-hidden" style={{ background: 'var(--surface-2)' }}>
-              <span
-                className={`block h-full rounded-full ${grow}`}
-                style={{
-                  width: `${Math.min(100, budgetPace)}%`,
-                  background: budgetPace > 100 ? 'var(--rule-red)' : 'var(--accent)',
-                }}
-              />
-            </span>
-            <span
-              className="num text-[12px] font-semibold"
-              style={{ color: budgetPace > 100 ? 'var(--rule-red)' : 'var(--accent)' }}
-            >
-              {budgetPace}%
-            </span>
-          </Link>
-        )}
-        </div>
-      </div>
+      {/* last month's underspend, before it evaporates — the one thing here that asks something of you */}
+      {plan.data && <SweepCard sweep={plan.data.sweep} funds={plan.data.funds} />}
 
-      {/* 0 — last month's underspend, before it evaporates. */}
-      {plan.data && month === nowMonth && <SweepCard sweep={plan.data.sweep} funds={plan.data.funds} />}
-
-      {/*
-        TWO COLUMNS, FROM xl UP.
-        Left is the month — one card, because "how is this month going" is one
-        question: what is left, what it has cost, the curve, and the pace tiles
-        are chapters of it rather than four answers to four questions. Right is
-        what needs doing, what the saving is for, and what just happened. Below
-        xl they stack in that order, so the phone reading is the desktop
-        reading flattened.
-      */}
-      {/* The month card is as tall as the column beside it: the curve takes
-          whatever height is left, so the card never ends a third of the way
-          down with the right-hand column still going. */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] gap-5">
-        <Card className="!p-5 sm:!p-6 glow-card bloom-lg min-w-0 flex flex-col" {...monthPulse}>
-          <div className="relative flex flex-col flex-1">
-            <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-5 md:gap-6">
-              {/* The figure you came for. The largest number on the page. */}
-              {t?.known ? (
-                <div className="min-w-0">
-                  <div className="flex items-start justify-between gap-3 mb-4">
-                    <span className="icon-tile icon-tile-accent">
-                      <NavIcon name="dashboard" size={20} />
-                    </span>
-                    {t.ratePct != null && t.inHandMinor >= 0 ? (
-                      <Badge tone="good">{Math.round(t.ratePct)}% kept</Badge>
-                    ) : t.inHandMinor < 0 ? (
-                      <Badge tone="up">drawing down</Badge>
-                    ) : null}
-                  </div>
-                  <p className="label mb-1.5">
-                    {t.inHandMinor < 0 ? 'Down in' : 'Left in hand ·'} {monthName}
-                  </p>
-                  <div className="flex items-baseline gap-2 flex-wrap">
-                    <span
-                      className="num text-[2.4rem] sm:text-[2.6rem] font-bold leading-none tracking-tight"
-                      style={{ color: t.inHandMinor < 0 ? 'var(--rule-red)' : 'var(--hi)' }}
-                    >
-                      {t.inHandMinor < 0 && '−'}
-                      <CountMoney minor={Math.abs(t.inHandMinor)} intro={freshMonth} />
-                    </span>
-                    <span className="muted text-[12px]">liquid</span>
-                  </div>
-                  <p className="muted text-[12.5px] mt-1.5 leading-relaxed">
-                    after <span className="num">{formatINR(t.outMinor)}</span> spent
-                    {t.investedMinor > 0 && (
-                      <>
-                        {' '}
-                        and <span className="num">{formatINR(t.investedMinor)}</span> invested
-                      </>
-                    )}
-                  </p>
-                </div>
-              ) : t ? (
-                /* Loaded, but nothing to reconcile against: no income has been
-                   logged this month. This used to fall through to the skeleton,
-                   which read as "still loading" forever. */
-                <div className="min-w-0">
-                  <span className="icon-tile icon-tile-accent mb-4">
-                    <NavIcon name="dashboard" size={20} />
-                  </span>
-                  <p className="label mb-1.5">Left in hand · {monthName}</p>
-                  <p className="text-[1.05rem] font-semibold leading-snug">No income logged for {monthName} yet</p>
-                  <p className="muted text-[12.5px] mt-1.5 leading-relaxed">
-                    Record this month&rsquo;s pay and what&rsquo;s left after spending and investing shows up here.
-                  </p>
-                  <Link href="/income" className="btn btn-primary mt-3 inline-flex">
-                    Add income
-                  </Link>
-                </div>
-              ) : plan.error ? (
-                <div className="min-w-0">
-                  <p className="label mb-1.5">Left in hand · {monthName}</p>
-                  <p className="muted text-[12.5px] leading-relaxed">Couldn&rsquo;t load this month&rsquo;s plan.</p>
-                  <button className="btn mt-3" onClick={() => plan.mutate()}>
-                    Retry
-                  </button>
-                </div>
-              ) : (
-                <div>
-                  <Skeleton className="h-10 w-10 rounded-xl" />
-                  <Skeleton className="h-3 w-28 mt-4" />
-                  <Skeleton className="h-9 w-40 mt-3" />
-                </div>
-              )}
-
-              {/* What it has cost — second in rank, so a step down in size. */}
-              <div
-                className="min-w-0 pt-4 border-t md:pt-0 md:border-t-0 md:pl-6 md:border-l"
-                style={{ borderColor: 'var(--border)' }}
-              >
-                {/* The whole figure leads to the month it summarises. */}
-                <Link href="/analytics/month" className="row block -mx-2 px-2 py-1 -my-1 rounded-lg">
-                  <div className="flex items-center justify-between gap-3 mb-1.5">
-                    <p className="label mb-0">Spent in {monthName}</p>
-                    {f?.pace.deltaPct != null && <Delta pct={f.pace.deltaPct} />}
-                  </div>
-                  <div className="flex items-baseline gap-2 flex-wrap">
-                    <CountMoney
-                      minor={f?.pace.spentMinor ?? 0}
-                      className="text-[1.6rem] sm:text-[1.75rem] font-semibold leading-none tracking-tight"
-                    />
-                    <span className="muted text-[12px]">{s?.transactionCount ?? 0} entries</span>
-                  </div>
-                  {f && (
-                    <p className="muted text-[12.5px] mt-1.5 leading-relaxed">
-                      projected <span className="num">{formatINR(f.pace.projectedMinor)}</span> at{' '}
-                      <span className="num">{formatINR(f.pace.perDayMinor)}</span>/day
-                    </p>
-                  )}
-                </Link>
-                {f && (invest.data?.monthMinor ?? 0) > 0 && (
-                  <Link
-                    href="/goals"
-                    className="row flex items-baseline justify-between gap-3 -mx-2 px-2 py-2 mt-2 rounded-lg"
-                  >
-                    <span className="micro">Invested, separately</span>
-                    <span className="flex items-baseline gap-1.5">
-                      <CountMoney minor={invest.data!.monthMinor} className="text-[14px] font-semibold" />
-                      <span className="micro" style={{ color: 'var(--accent)' }}>
-                        →
-                      </span>
-                    </span>
-                  </Link>
-                )}
-              </div>
-            </div>
-
-            {/* Where the month's money went, and the subtraction behind the figure. */}
-            {t?.known && plan.data && (
-              <div className="mt-5">
-                <AllocationBar plan={plan.data} />
-                <div className="mt-3.5 pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
-                  <TallyReconciliation plan={plan.data} />
-                </div>
-              </div>
-            )}
-
-            <CardSection className="flex-1 flex flex-col">
-              <div className="mb-4">
-                <h2 className="text-[15px] font-semibold tracking-tight">Cumulative spend trajectory</h2>
-                {/* Promises a comparison only when last month has something in it. */}
-                <p className="muted text-[12px] mt-0.5">
-                  {f?.cumulative.some((p) => p.prevMinor > 0)
-                    ? 'This month against the same days of last month'
-                    : 'Spending added up, day by day'}
-                </p>
-              </div>
-              {f && f.cumulative.length >= 2 ? (
-                <FlowCurve
-                  fill
-                  points={f.cumulative}
-                  monthDays={f.pace.monthDays}
-                  height={230}
-                  live={f.isCurrentMonth}
-                  names={{
-                    current: monthLabel(f.month).split(' ')[0],
-                    previous: monthLabel(shiftMonth(f.month, -1)).split(' ')[0],
-                  }}
-                  whatIf={
-                    f.isCurrentMonth
-                      ? {
-                          paceMinor: f.pace.perDayMinor,
-                          projectedMinor: f.pace.projectedMinor,
-                          prevFullMinor: f.pace.prevFullMinor,
-                          monthName: monthLabel(f.month).split(' ')[0],
-                          prevMonthName: monthLabel(shiftMonth(f.month, -1)).split(' ')[0],
-                        }
-                      : undefined
-                  }
-                />
-              ) : (
-                <EmptyState
-                  title="Not enough to draw yet"
-                  hint="Two days of spending gives the curve something to say."
-                  action={
-                    <button className="btn btn-primary" onClick={() => openAdd()}>
-                      Add a transaction
-                    </button>
-                  }
-                />
-              )}
-            </CardSection>
-
-            {/* The pace tiles, as the card's footer row. Net with people was a
-                card of its own as well as a tile here; its detail folds into
-                the tile so the figure is on screen once. */}
-            <CardStrip pad="lg">
-              <StatStrip
-                bare
-                items={[
-                  { label: 'Today', minor: s?.todayMinor ?? 0, href: `/expenses?day=${todayISO()}` },
-                  { label: 'This week', minor: s?.weekMinor ?? 0, href: `/expenses?week=${todayISO()}` },
-                  {
-                    label: 'Typical entry',
-                    minor: f?.tickets.medianMinor ?? 0,
-                    sub: f ? `${f.tickets.count} this month` : undefined,
-                    href: '/analytics/month?tab=sizes',
-                  },
-                  {
-                    label: 'Net with people',
-                    minor: Math.abs(net),
-                    tone: net === 0 ? undefined : net > 0 ? 'var(--credit)' : 'var(--rule-red)',
-                    sub: peers.data
-                      ? `${net === 0 ? 'all settled' : net > 0 ? 'owed to you' : 'you owe'} · ${
-                          peers.data.balances.length
-                        } contacts`
-                      : net === 0
-                        ? 'all settled'
-                        : net > 0
-                          ? 'owed to you'
-                          : 'you owe',
-                    extra:
-                      peers.data && (peers.data.owedToMeMinor > 0 || peers.data.owedByMeMinor > 0) ? (
-                        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 mt-1">
-                          <span className="text-[11px] whitespace-nowrap">
-                            <span className="muted">You are owed </span>
-                            <span className="num font-semibold" style={{ color: 'var(--credit)' }}>
-                              {formatINR(peers.data.owedToMeMinor)}
-                            </span>
-                          </span>
-                          <Link
-                            href="/people"
-                            className="micro micro-link shrink-0"
-                            style={{ color: 'var(--accent)' }}
-                          >
-                            Settle →
-                          </Link>
-                        </div>
-                      ) : undefined,
-                  },
-                ]}
-              />
-            </CardStrip>
-          </div>
+      {!life.data ? (
+        <Card>
+          <ListSkeleton rows={5} />
         </Card>
+      ) : !hasHistory ? (
+        <Card>
+          <EmptyState title="Nothing here yet" hint="Add your first income and expense and this page fills in — what you have earned, spent, invested and kept, and what is left to spend." />
+        </Card>
+      ) : (
+        <>
+          <section>
+            <HomeOrb metrics={metrics} initial={2} />
+          </section>
 
-        <div className="space-y-5 min-w-0 self-start">
-        {/* What the saving is for. One goal gets the card; several get the strip. */}
-        {goalCount === 1 ? (
-          <ActiveGoalCard fund={funds.data!.items[0]} onAdd={() => openAdd()} editable />
-        ) : goalCount > 1 ? (
-          <GoalsStrip funds={funds.data!.items} />
-        ) : null}
+          <section>
+            <SectionHead label="Since you started" />
+            <StatCards cards={cards} tag="Lifetime" />
+          </section>
 
-        {/* Spend by category, as proportional area. The donut lives on This
-            month, where a precise reading is wanted; here the only question
-            is which one is the big one. */}
-        {(catStats.data?.items.length ?? 0) > 0 && (
-          <div>
-            <SectionHead
-              label="Spend by category"
-              action={
-                <Link href="/analytics/month" className="micro micro-link" style={{ color: 'var(--accent)' }}>
-                  Break it down
-                </Link>
-              }
-            />
-            <Card className="!p-5">
-              <CategoryBubbles
-                data={catStats.data!.items.map((c) => ({
-                  name: c.name,
-                  totalMinor: c.totalMinor,
-                  color: c.color,
-                }))}
-                size={230}
+          <section>
+            <SectionHead label="What it has all gone on" />
+            {!cats.data ? (
+              <ListSkeleton rows={5} />
+            ) : cats.data.items.length ? (
+              <CategoryLifetime
+                items={cats.data.items}
+                onPick={(id) => openCategory(id, 'lifetime')}
               />
-              <ul className="grid grid-cols-2 gap-x-4 gap-y-2 mt-4">
-                {catStats.data!.items.slice(0, 6).map((c) => (
-                  <li key={c.categoryId} className="flex items-baseline justify-between gap-2 min-w-0">
-                    <span className="inline-flex items-center gap-1.5 min-w-0">
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{ background: c.color }}
-                        aria-hidden
-                      />
-                      <span className="text-[11.5px] truncate">{c.name}</span>
-                      <span className="num text-[11px] muted shrink-0">{Math.round(c.share * 100)}%</span>
-                    </span>
-                    <span className="num text-[11.5px] font-semibold shrink-0">{formatINR(c.totalMinor)}</span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          </div>
-        )}
-
-        {/* 5 — what just happened. */}
-        <div>
-          <SectionHead label="Recent activity" />
-          <Card className="!p-0 overflow-clip">
-            {!recent.data ? (
-              <div className="p-4">
-                <ListSkeleton rows={4} />
-              </div>
-            ) : recent.data.items.length ? (
-              <div className="divide-y" style={{ borderColor: 'var(--border)' }}>
-                {recent.data.items.map((t, i) => {
-                  /* A phone shows the latest three entries; a desktop shows the latest three days
-                     with activity. The rest is behind See all. */
-                  const dayRank = new Set(recent.data!.items.slice(0, i + 1).map((x) => x.date)).size;
-                  const cls = [
-                    i >= 3 ? 'max-lg:hidden' : '',
-                    dayRank > 3 ? 'lg:hidden' : '',
-                    /* A row that was not here a moment ago — one you just added — washes once. */
-                    freshRows.has(`${t.kind}-${t.id}`) ? 'wash' : '',
-                  ].filter(Boolean).join(' ');
-                  return (
-                  <div key={`${t.kind}-${t.id}`} className={cls || undefined}>
-                    <TransactionRow tx={t} showDate />
-                  </div>
-                  );
-                })}
-                <Link href="/expenses" className="see-all">
-                  See all
-                </Link>
-              </div>
             ) : (
-              <EmptyState
-                title="Nothing this month"
-                hint="Log a transaction and it appears here instantly."
-                action={
-                  <button className="btn btn-primary" onClick={() => openAdd()}>
-                    Add transaction
-                  </button>
-                }
-              />
+              <EmptyState compact title="Nothing logged yet" />
             )}
-          </Card>
-        </div>
-        </div>
-      </div>
+          </section>
 
-      {/* The lifetime figure keeps a one-line presence, and links to its page —
-          the same savings figure that page leads with. */}
-      {lifetime.data && lifetime.data.months > 0 && (
-        <Link
-          href="/analytics/lifetime"
-          className="row flex items-baseline justify-between gap-3 px-4 py-3 rounded-xl"
-          style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
-        >
-          <span className="label mb-0">Saved across {lifetime.data.months} months</span>
-          <span className="flex items-baseline gap-1.5">
-            {/* Signed, as the page it opens is — red alone does not say minus. */}
-            <span
-              className="text-[15px] font-semibold num"
-              style={lifetime.data.savingsMinor < 0 ? { color: 'var(--rule-red)' } : undefined}
-            >
-              {lifetime.data.savingsMinor < 0 && '−'}
-              <CountMoney minor={Math.abs(lifetime.data.savingsMinor)} />
-            </span>
-            <span className="micro" style={{ color: 'var(--accent)' }}>
-              →
-            </span>
-          </span>
-        </Link>
+          {calendar.data?.firstDate && (
+            <section>
+              <SectionHead label="Every day" />
+              <SpendCalendar firstDate={calendar.data.firstDate} days={calendar.data.days} />
+            </section>
+          )}
+
+          {years.length >= 2 && (
+            <Card className="!p-0 overflow-clip">
+              <Disclosure title="Year on year" summary={<span className="muted">{years.length} years</span>}>
+                <YearOverYear years={years} />
+              </Disclosure>
+            </Card>
+          )}
+        </>
       )}
     </div>
   );

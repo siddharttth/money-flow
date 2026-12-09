@@ -13,6 +13,7 @@ import {
   ErrorState,
   ListSkeleton,
   Modal,
+  PageHeader,
   Segmented,
   SectionHead,
 } from '@/components/ui';
@@ -268,28 +269,17 @@ function PeopleHub() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="micro">People &amp; ledger</span>
-            <span className="w-1 h-1 rounded-full" style={{ background: 'var(--accent)' }} aria-hidden />
-            <span className="micro" style={{ color: 'var(--accent)' }}>
-              Peer settlements
-            </span>
-          </div>
-          <h1 className="text-[28px] font-bold tracking-tight leading-tight">Who it was with</h1>
-          <p className="muted text-[13px] mt-1 max-w-xl">
-            Shared spending splits, lending exposure, and what is still owed either way.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-start lg:self-auto w-full lg:w-auto">
+      <PageHeader
+        eyebrow="People & ledger · Peer settlements"
+        title="Who it was with"
+        sub="Shared spending splits, lending exposure, and what is still owed either way."
+        actions={
           <button className="btn btn-primary shrink-0 max-sm:flex-1" onClick={() => setAddingPerson(true)}>
             <NavIcon name="plus" size={15} />
             Add person
           </button>
-        </div>
-      </div>
+        }
+      />
 
       <BalanceHero
         net={net}

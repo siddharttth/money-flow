@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { api, RequestError } from '@/lib/client';
 import type { Category, Person } from '@/lib/types';
-import { EmptyState, ListSkeleton, Modal } from '@/components/ui';
+import { EmptyState, ListSkeleton, Modal, PageHeader } from '@/components/ui';
 import { useShell } from '@/components/app-shell';
 import { CategoryIcon, Icon, ICON_KEYS, PersonMark, resolveIcon } from '@/components/icons';
 import { PALETTE } from '@/lib/defaults';
@@ -108,13 +108,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <div className="flex items-center gap-2 mb-1.5">
-          <span className="w-2 h-2 rounded-full pulse-dot" style={{ background: 'var(--accent)' }} aria-hidden />
-          <span className="micro">Settings</span>
-        </div>
-        <h1 className="text-[28px] font-bold tracking-tight leading-tight">Preferences</h1>
-      </div>
+      <PageHeader eyebrow="Settings" title="Preferences" />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(320px,400px)_minmax(0,1fr)] lg:items-start xl:gap-10">
         {/* ---------- You ----------
@@ -122,7 +116,7 @@ export default function SettingsPage() {
             the space under the title, Data takes whatever is left over and
             spreads its rows evenly, and nothing scrolls. On a phone they just
             stack. */}
-        <div className="flex flex-col gap-3 lg:h-[calc(100dvh-17rem)] lg:min-h-[36rem]">
+        <div className="flex flex-col gap-3 lg:h-[calc(100dvh-18.75rem)] lg:min-h-[36rem]">
           <Panel title="Account" index={0} compact className="shrink-0">
             <div className="flex items-center gap-4 px-5 pb-4">
               <span
@@ -220,7 +214,7 @@ export default function SettingsPage() {
         </div>
 
         {/* ---------- What you track ---------- */}
-        <div className="min-w-0 flex flex-col gap-6 lg:gap-3 lg:h-[calc(100dvh-17rem)] lg:min-h-[36rem]">
+        <div className="min-w-0 flex flex-col gap-6 lg:gap-3 lg:h-[calc(100dvh-18.75rem)] lg:min-h-[36rem]">
           <Panel
             title="Categories"
             count={active.length}

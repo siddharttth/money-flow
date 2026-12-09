@@ -248,6 +248,27 @@ export const expensePeopleRelations = relations(expensePeople, ({ one }) => ({
 }));
 
 export type User = typeof users.$inferSelect;
+/**
+ * Money taken back out of a goal.
+ *
+ * Contributions are expense rows and are always positive, so a withdrawal is
+ * not a negative expense — that would have to be understood by every total in
+ * the app. It is its own small record that only the goal's saved figure reads:
+ * saved = what went in − what came back out.
+ */
+export const goalWithdrawals = pgTable('goal_withdrawals', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  categoryId: uuid('category_id').notNull().references(() => categories.id, { onDelete: 'cascade' }),
+  amountMinor: integer('amount_minor').notNull(), // paise, always positive
+  withdrawnDate: date('withdrawn_date').notNull(),
+  note: text('note'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, (t) => ({
+  categoryIdx: index('goal_withdrawals_category_idx').on(t.userId, t.categoryId),
+}));
+
 export type Category = typeof categories.$inferSelect;
 export type Person = typeof people.$inferSelect;
 export type Group = typeof groups.$inferSelect;

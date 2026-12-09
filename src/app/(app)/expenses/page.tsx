@@ -17,6 +17,7 @@ import {
   ListSkeleton,
   Modal,
   Money,
+  PageHeader,
 } from '@/components/ui';
 import { useShell } from '@/components/app-shell';
 import { CategoryIcon, NavIcon, PersonMark } from '@/components/icons';
@@ -417,10 +418,13 @@ function Transactions() {
   );
 
   return (
+    <div className="space-y-6">
+      <PageHeader eyebrow="Master ledger" title="Ledger" />
+
     <div
       className={
         isEmpty
-          ? 'mx-auto w-full max-w-[26rem] lg:max-w-[74rem] min-h-[calc(100dvh-14rem)] grid content-center gap-7 lg:grid-cols-[minmax(0,1fr)_26rem_minmax(0,1fr)] lg:gap-14 lg:items-center py-2'
+          ? 'mx-auto w-full max-w-[26rem] lg:max-w-[74rem] min-h-[calc(100dvh-20rem)] grid content-center gap-7 lg:grid-cols-[minmax(0,1fr)_26rem_minmax(0,1fr)] lg:gap-14 lg:items-center py-2'
           : 'grid gap-6 lg:grid-cols-[minmax(340px,400px)_minmax(0,1fr)] lg:items-start xl:gap-10'
       }
     >
@@ -432,17 +436,6 @@ function Transactions() {
       {isEmpty && emptyLeft}
 
       <aside className={isEmpty ? 'flex flex-col gap-7' : 'space-y-6 lg:sticky lg:top-24'}>
-        {!isEmpty && (
-        <div className="hidden lg:block">
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="w-2 h-2 rounded-full pulse-dot" style={{ background: 'var(--accent)' }} aria-hidden />
-            <span className="micro">Master ledger</span>
-          </div>
-          <h1 className="text-[28px] font-bold tracking-tight leading-tight">Ledger</h1>
-        </div>
-        )}
-        <h1 className="sr-only">Ledger, {monthLabel(month)}</h1>
-
         <div ref={cardRef}>
           <div className={isEmpty ? 'empty-float' : undefined}>{card}</div>
         </div>
@@ -596,6 +589,8 @@ function Transactions() {
         )}
       </section>
       )}
+
+    </div>
 
       <EditLedgerModal id={editingLedger} onClose={() => setEditingLedger(null)} onSaved={refreshAll} />
 

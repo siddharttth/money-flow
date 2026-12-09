@@ -20,10 +20,12 @@ export function AddTransaction({
   existing,
   onSaved,
   onDeleted,
+  goal,
 }: {
   existing?: Expense;
   onSaved: (message: string, keepOpen: boolean) => void;
   onDeleted?: () => void;
+  goal?: { id: string; name: string; withdraw?: boolean; savedMinor?: number };
 }) {
   const { mutate } = useSWRConfig();
 
@@ -44,5 +46,5 @@ export function AddTransaction({
     );
   }
 
-  return <QuickAdd onSaved={onSaved} />;
+  return <QuickAdd onSaved={onSaved} goal={goal} />;
 }
