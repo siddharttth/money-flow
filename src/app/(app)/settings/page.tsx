@@ -297,6 +297,8 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      <QuickAddPanel />
+
       <Modal open={!!removing} onClose={() => setRemoving(null)} title={removing?.type === 'person' ? 'Remove person' : 'Remove category'}>
         {removing && (
           <div className="space-y-4">
@@ -391,6 +393,72 @@ const THEMES: { value: ThemeChoice; label: string; hint: string }[] = [
 ];
 
 /** A rounded section, titled like the ledger's Transactions panel. */
+/** The personal token behind the iPhone Shortcut. Shown once; making a new one kills the old. */
+function QuickAddPanel() {
+  const { data, mutate } = useSWR<{ active: boolean }>('/api/quick/token');
+  const [token, setToken] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  async function make() {
+    setBusy(true);
+    try {
+      const r = await api.post<{ token: string }>('/api/quick/token');
+      setToken(r.token);
+      await mutate({ active: true }, { revalidate: false });
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function revoke() {
+    setBusy(true);
+    try {
+      await api.del('/api/quick/token');
+      setToken(null);
+      await mutate({ active: false }, { revalidate: false });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel title="Quick add from iPhone" index={4} compact>
+      <div className="px-5 pb-5 space-y-3">
+        <p className="muted text-[13px] leading-relaxed">
+          A personal key for an iOS Shortcut: type an amount, pick a category, and it lands here. It can only add expenses and read category names.
+        </p>
+        {token && (
+          <div className="rounded-xl p-3" style={{ background: 'var(--surface-2)' }}>
+            <p className="micro mb-1.5">Your key — copy it now, it is not shown again</p>
+            <p className="num text-[12.5px] break-all select-all">{token}</p>
+            <button
+              type="button"
+              className="btn mt-2.5"
+              onClick={() => {
+                void navigator.clipboard?.writeText(token);
+                setCopied(true);
+              }}
+            >
+              {copied ? 'Copied' : 'Copy key'}
+            </button>
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn btn-primary" onClick={make} disabled={busy}>
+            {data?.active ? 'Make a new key' : 'Make my key'}
+          </button>
+          {data?.active && (
+            <button type="button" className="btn" onClick={revoke} disabled={busy}>
+              Turn off
+            </button>
+          )}
+        </div>
+        {data?.active && !token && <p className="muted text-[12px]">A key is active. Making a new one stops the old one working.</p>}
+      </div>
+    </Panel>
+  );
+}
+
 function Panel({
   title,
   count,

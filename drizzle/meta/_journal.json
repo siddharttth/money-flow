@@ -50,6 +50,13 @@
       "when": 1796837749642,
       "tag": "0006_nebulous_masked_marvel",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796847493112,
+      "tag": "0007_quick_token",
+      "breakpoints": true
     }
   ]
 }
