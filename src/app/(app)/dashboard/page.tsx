@@ -76,7 +76,7 @@ export default function DashboardPage() {
 
   /* ----- the orb's five figures — all of them lifetime ----- */
   const months = life.data?.months ?? 0;
-  const avg = (minor: number) => (months > 0 ? `avg ${formatINR(Math.round(minor / months), { compact: true })}/mo` : undefined);
+  const avg = (minor: number) => (months > 0 ? `avg ${minor < 0 ? '−' : ''}${formatINR(Math.round(Math.abs(minor) / months), { compact: true })}/mo` : undefined);
   const lifeNote = months ? `across ${months} ${months === 1 ? 'month' : 'months'}` : 'since you started';
   /*
    * THE FIVE FIGURES
@@ -93,7 +93,7 @@ export default function DashboardPage() {
   const goalsMinor = (funds.data?.items ?? []).reduce((t, f) => t + f.savedMinor, 0);
   const lentMinor = peers.data?.owedToMeMinor ?? 0;
   const borrowedMinor = peers.data?.owedByMeMinor ?? 0;
-  const investedMinor = life.data ? life.data.investedMinor - life.data.goalMinor : 0;
+  const investedMinor = life.data ? life.data.investedMinor - (life.data.goalMinor ?? 0) : 0;
   const spentMinor = life.data ? life.data.outMinor + investedMinor : 0;
   const savedMinor = life.data ? life.data.inMinor - spentMinor : 0;
   const handMinor = life.data ? savedMinor - lentMinor + borrowedMinor - goalsMinor : 0;
@@ -123,7 +123,7 @@ export default function DashboardPage() {
         label: 'Total spent',
         sub: L ? `${money(L.outMinor)} spending + ${money(investedMinor)} invested` : lifeNote,
         valueMinor: spentMinor,
-        series: last12.map((r) => r.outMinor + r.investedMinor - r.goalMinor),
+        series: last12.map((r) => r.outMinor + r.investedMinor - (r.goalMinor ?? 0)),
         labels: names,
         chip: L ? avg(spentMinor) : undefined,
         glyph: GLYPH.spent,
@@ -143,7 +143,7 @@ export default function DashboardPage() {
         label: 'Total invested',
         sub: L ? pct(investedMinor, 'everything earned') : lifeNote,
         valueMinor: investedMinor,
-        series: last12.map((r) => r.investedMinor - r.goalMinor),
+        series: last12.map((r) => r.investedMinor - (r.goalMinor ?? 0)),
         labels: names,
         chip: L ? avg(investedMinor) : undefined,
         glyph: GLYPH.invested,
@@ -153,7 +153,7 @@ export default function DashboardPage() {
         label: 'Total saved',
         sub: parts,
         valueMinor: savedMinor,
-        series: last12.map((r) => r.inMinor - r.outMinor - r.investedMinor + r.goalMinor),
+        series: last12.map((r) => r.inMinor - r.outMinor - r.investedMinor + (r.goalMinor ?? 0)),
         labels: names,
         chip: L ? avg(savedMinor) : undefined,
         glyph: GLYPH.saved,
@@ -168,7 +168,7 @@ export default function DashboardPage() {
     if (!L) return [];
     const share = (x: number) => (L.inMinor > 0 ? Math.round((x / L.inMinor) * 100) : null);
     const since = L.firstMonth ? `since ${monthLabel(L.firstMonth)}` : 'since you started';
-    const per = (x: number) => (months > 0 ? `avg ${formatINR(Math.round(x / months), { compact: true })} a month` : since);
+    const per = (x: number) => (months > 0 ? `avg ${x < 0 ? '−' : ''}${formatINR(Math.round(Math.abs(x) / months), { compact: true })} a month` : since);
     const mk = (key: string, label: string, glyph: string, amountMinor: number, tone: 'good' | 'bad' | 'quiet'): StatCard => {
       const p = share(amountMinor);
       return {

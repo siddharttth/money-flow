@@ -3,15 +3,21 @@
 import { SWRConfig, useSWRConfig } from 'swr';
 import { fetcher } from '@/lib/client';
 import { trackFetch } from './motion';
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useLayoutEffect } from 'react';
 
-const CACHE_KEY = 'mf-swr-cache-v1';
+/*
+ * One saved copy per deploy. An answer saved by an older build can be missing a field the new
+ * code does arithmetic with — that put "₹NaN" on Home — so a new build starts clean.
+ */
+const CACHE_KEY = `mf-swr-cache-${process.env.NEXT_PUBLIC_BUILD_ID ?? 'dev'}`;
 const MAX_ENTRY = 150_000;
 const MAX_TOTAL = 2_500_000;
 
 /** Forget what was kept for the next visit — on sign-in and sign-out, so nobody sees another account's figures. */
 export function clearPersistedCache() {
-  try { localStorage.removeItem(CACHE_KEY); } catch {}
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('mf-swr-cache')) localStorage.removeItem(k);
+  } catch {}
 }
 
 /**
@@ -20,11 +26,20 @@ export function clearPersistedCache() {
  */
 function Persist() {
   const { cache, mutate } = useSWRConfig();
-  useEffect(() => {
+  /*
+   * A LAYOUT effect, and this component sits first: SWR starts its fetches in layout effects, and
+   * seeding the cache after one has started makes SWR throw that fresh answer away — leaving last
+   * visit's figures on screen for good. Seeded first, the fetch replaces them as it should.
+   */
+  useLayoutEffect(() => {
     try {
+      /* Copies left by earlier builds are dead weight. */
+      for (const k of Object.keys(localStorage)) if (k.startsWith('mf-swr-cache') && k !== CACHE_KEY) localStorage.removeItem(k);
       const saved = JSON.parse(localStorage.getItem(CACHE_KEY) ?? '{}') as Record<string, unknown>;
       for (const [k, v] of Object.entries(saved)) void mutate(k, v, { revalidate: false });
     } catch {}
+  }, [mutate]);
+  useEffect(() => {
     const save = () => {
       try {
         const out: Record<string, unknown> = {};
