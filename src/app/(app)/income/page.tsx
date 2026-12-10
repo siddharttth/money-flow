@@ -23,7 +23,7 @@ import { IncomePaymentSheet, type PaymentTarget } from '@/components/income-paym
 import { CombineIncomeModal } from '@/components/income-combine-modal';
 import { useShell } from '@/components/app-shell';
 import { useInspector } from '@/components/inspector';
-import { useFreshKeys, usePulseOnChange } from '@/components/motion';
+import { usePulseOnChange } from '@/components/motion';
 
 /**
  * Everything about money arriving.
@@ -53,12 +53,6 @@ export default function IncomePage() {
    * the picker changes every figure and none of that is news.
    */
   const heroPulse = usePulseOnChange(data?.monthMinor, month, !!data && !isValidating);
-  const freshSources = useFreshKeys(
-    (data?.sources ?? []).map((src) => `${src.categoryId}:${src.monthMinor}`),
-    !!data && !isValidating,
-    month,
-  );
-  const monthName = monthLabel(month).split(' ')[0];
 
   /* The day a payment is most likely to be dated: today in the current month,
      otherwise the day this source usually lands, inside the month being viewed. */

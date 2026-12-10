@@ -13,8 +13,7 @@ import { PersonSheet } from './person-sheet';
 import type { Origin } from './fly-avatar';
 import { ShareBar } from './graph';
 import { useShell } from './app-shell';
-import { CategoryIcon, PersonMark } from './icons';
-import { useToast } from './toast';
+import { CategoryIcon } from './icons';
 import { InlineEdit } from './motion';
 import { useSaveCategory } from './plan-cards';
 
@@ -86,27 +85,6 @@ function Kpi({ label, children, tone }: { label: string; children: ReactNode; to
       <p className="text-lg font-semibold num" style={{ color: tone }}>
         {children}
       </p>
-    </div>
-  );
-}
-
-function Tabs({ tabs, active, onChange }: { tabs: string[]; active: string; onChange: (t: string) => void }) {
-  return (
-    <div className="flex gap-1 p-1 rounded-lg mb-4" style={{ background: 'var(--surface-2)' }}>
-      {tabs.map((t) => (
-        <button
-          key={t}
-          onClick={() => onChange(t)}
-          className="flex-1 h-9 rounded-md text-xs font-semibold transition-colors"
-          style={{
-            transitionDuration: '150ms',
-            background: active === t ? 'var(--surface)' : 'transparent',
-            color: active === t ? 'var(--text)' : 'var(--text-muted)',
-          }}
-        >
-          {t}
-        </button>
-      ))}
     </div>
   );
 }

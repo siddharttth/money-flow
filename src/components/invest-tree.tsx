@@ -32,7 +32,6 @@ import { useReducedMotion } from './motion';
  */
 
 type Pt = { x: number; y: number };
-type Cat = InvestmentSummary['byCategory'][number];
 type Entry = InvestmentSummary['recent'][number];
 
 const W = 640;
@@ -462,7 +461,6 @@ export function InvestmentTree({
           </>
         ) : null}
       </div>
-
 
       </div>
 

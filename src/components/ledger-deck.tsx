@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { api } from '@/lib/client';
 import { formatINR } from '@/lib/money';
 import type { Transaction } from '@/lib/transactions';

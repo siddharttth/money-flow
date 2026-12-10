@@ -130,8 +130,6 @@ export async function getMonthlyPlan(userId: string, month: string): Promise<Mon
   // Today still counts: money can be spent between now and midnight.
   const daysLeft = isCurrentMonth ? Math.max(1, daysBetween(today, end)) : 0;
 
-  const prev = monthRange(shiftMonth(month, -1));
-
   const [spent, invested, income, history, charges, funds] = await Promise.all([
     getTotal({ userId, start, end }),
     getTotal({ userId, start, end, include: 'investment' }),

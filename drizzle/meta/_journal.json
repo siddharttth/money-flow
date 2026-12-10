@@ -64,6 +64,13 @@
       "when": 1796926577651,
       "tag": "0008_share_expense_link",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796927126617,
+      "tag": "0009_drop_auto_share_loans",
+      "breakpoints": true
     }
   ]
 }

@@ -542,7 +542,7 @@ function Transactions() {
                 {totals.spentCount + totals.lentCount + totals.borrowedCount} this {range ? 'range' : 'month'}
               </span>
             </div>
-            {groups.map(({ date, items, clusters }, gi) => {
+            {groups.map(({ date, clusters }) => {
               const groupCls = collapsed ? [rowIndex >= 9 ? 'lg:hidden' : '', rowIndex >= 3 ? 'max-lg:hidden' : ''].filter(Boolean).join(' ') : '';
               return (
                 <div key={date} className={groupCls || undefined}>

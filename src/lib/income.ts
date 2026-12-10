@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { categories, expenses } from '@/db/schema';
-import { sumToMinor } from './money';
 import { currentMonth, monthRange, shiftMonth, todayISO } from './dates';
 
 /**

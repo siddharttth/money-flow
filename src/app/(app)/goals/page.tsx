@@ -86,10 +86,6 @@ export default function InvestmentsPage() {
   /* How long the tree has been growing: from the earliest deposit known to now. */
   const treeSince = plain?.recent.length ? plain.recent.reduce((m, e) => (e.date < m ? e.date : m), plain.recent[0].date) : null;
   const treeMonths = treeSince ? Math.max(1, monthsBetween(treeSince, todayISO())) : 0;
-  const inGoals = goals.reduce((t, f) => t + f.savedMinor, 0);
-  const goalIds = new Set(goals.map((f) => f.categoryId));
-  const others = (data?.byCategory ?? []).filter((c) => !goalIds.has(c.categoryId));
-  const elsewhere = Math.max(0, (data?.lifetimeMinor ?? 0) - inGoals);
 
   return (
     <div className="space-y-6">

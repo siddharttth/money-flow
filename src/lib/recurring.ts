@@ -1,7 +1,6 @@
 import { and, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { categories, expenses } from '@/db/schema';
-import { sumToMinor } from './money';
 import { monthRange, shiftMonth } from './dates';
 
 /**

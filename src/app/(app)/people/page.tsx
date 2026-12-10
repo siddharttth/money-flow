@@ -4,8 +4,7 @@ import { Suspense, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import useSWR, { useSWRConfig } from 'swr';
 import { api, RequestError } from '@/lib/client';
-import { currentMonth, monthLabel } from '@/lib/dates';
-import { formatINR } from '@/lib/money';
+import { currentMonth } from '@/lib/dates';
 import type { Person, PersonStat } from '@/lib/types';
 import {
   Card,
@@ -27,7 +26,7 @@ import { useShell } from '@/components/app-shell';
 import { useInspector } from '@/components/inspector';
 import { NavIcon, PersonMark } from '@/components/icons';
 import { PALETTE } from '@/lib/defaults';
-import { useFreshKeys, useJustCleared } from '@/components/motion';
+import { useJustCleared } from '@/components/motion';
 
 /**
  * People and Peers were two screens for one entity — a contact you spend with
@@ -175,7 +174,6 @@ function PeopleHub() {
     await mutate((k) => typeof k === 'string' && k.startsWith('/api/'), undefined, { revalidate: true });
   }
 
-
   const net = peers.data?.netMinor ?? 0;
   const owedToMe = peers.data?.owedToMeMinor ?? 0;
   const owedByMe = peers.data?.owedByMeMinor ?? 0;
@@ -186,36 +184,13 @@ function PeopleHub() {
     spend: everyone.filter((r) => r.spendMinor > 0).length,
   };
   const openCount = counts.debt;
-  const settledCount = everyone.length - openCount;
 
-  const grandSpend = stats.data?.grandTotalMinor ?? 0;
-  const topSharer = everyone
-    .filter((r) => !r.person.isSelf && r.spendMinor > 0)
-    .map((r) => ({ ...r, share: grandSpend > 0 ? r.spendMinor / grandSpend : 0 }))
-    .sort((a, b) => b.spendMinor - a.spendMinor)[0];
-
-  /** The balance most worth acting on — largest in absolute terms. */
-  const biggestDebt = everyone
-    .filter((r) => r.balanceMinor !== 0)
-    .sort((a, b) => Math.abs(b.balanceMinor) - Math.abs(a.balanceMinor))[0];
-
-  /*
-   * Motion for what you change (motion.tsx): the net card acknowledges a
-   * lend, a borrow or a settle-up, and the person it moved washes once. Keyed
-   * on balances alone — they are not month-scoped, so stepping the month
-   * picker can never flash a row.
-   */
-  const moved = useFreshKeys(
-    everyone.map((r) => `${r.person.id}:${r.balanceMinor}`),
-    !!people.data && !!peers.data,
-  );
   /* A balance that just reached zero gets its own moment — a green sweep and
      the amount counting off — instead of the ordinary edit wash. */
   const cleared = useJustCleared(
     everyone.map((r) => [r.person.id, r.balanceMinor]),
     !!people.data && !!peers.data && !peers.isValidating,
   );
-  const movedPeople = new Set([...moved].map((k) => k.split(':')[0]).filter((id) => !cleared.has(id)));
 
   /* The two pans of the see-saw, and the chits. */
   const others = everyone.filter((r) => !r.person.isSelf);

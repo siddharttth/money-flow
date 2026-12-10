@@ -7,7 +7,7 @@ import useSWR from 'swr';
 import { qs } from '@/lib/client';
 import { currentMonth, dayLabel, monthLabel, monthRange, shiftMonth, todayISO } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
-import type { Category, CategoryStat, Expense, ExpenseList, Person, PersonStat, Summary } from '@/lib/types';
+import type { Category, CategoryStat, Expense, ExpenseList, Person, PersonStat } from '@/lib/types';
 import type { Flow } from '@/lib/flow';
 import type { InvestmentSummary } from '@/lib/investments';
 import {
@@ -21,7 +21,6 @@ import {
   PageHeader,
   SectionHead,
   Segmented,
-  StatStrip,
 } from '@/components/ui';
 import { MonthPicker } from '@/components/month-picker';
 import { DayBars, DeltaBar, FlowCurve, ShareBar, WeekdayBars, type FlowPoint } from '@/components/graph';
@@ -73,7 +72,6 @@ function AnalyticsInner() {
 
   const { start, end } = monthRange(month);
   const people = useSWR<{ items: Person[] }>('/api/people');
-  const summary = useSWR<Summary>(`/api/analytics/summary?month=${month}`);
   const flow = useSWR<Flow>(`/api/analytics/flow?month=${month}`);
   const cats = useSWR<{ items: CategoryStat[]; grandTotalMinor: number }>(
     `/api/analytics/categories${qs({ month, personIds })}`,
@@ -86,7 +84,6 @@ function AnalyticsInner() {
   );
   const invest = useSWR<InvestmentSummary>(`/api/analytics/investments?month=${month}`);
 
-  const s = summary.data;
   const f = flow.data;
   const filtered = personIds.length > 0;
 
@@ -376,7 +373,6 @@ function AnalyticsInner() {
     </div>
   );
 }
-
 
 /**
  * The deeper reading of the month, one tab at a time. A tab exists only when

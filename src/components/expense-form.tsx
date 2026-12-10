@@ -7,7 +7,6 @@ import { todayISO } from '@/lib/dates';
 import type { Category, Expense, Person } from '@/lib/types';
 import { ChipRow } from './ui';
 import { PersonPicker } from './person-picker';
-import { formatINR } from '@/lib/money';
 import { Icon, resolveIcon } from '@/components/icons';
 import Link from 'next/link';
 import { useDeleteEntry } from './use-delete-entry';

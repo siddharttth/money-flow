@@ -1,9 +1,8 @@
 'use client';
 
 import Link, { useLinkStatus } from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from 'react';
-import { api } from '@/lib/client';
+import { usePathname } from 'next/navigation';
+import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from 'react';
 import { Modal } from './ui';
 import { useToast, type ToastAction } from './toast';
 import { Logo } from './logo';
@@ -32,17 +31,6 @@ import type { Expense } from '@/lib/types';
  * and an out-side.
  */
 type NavItem = { href: string; label: string; short: string; icon: NavIconKey; group?: string };
-
-const NAV: NavItem[] = [
-  { href: '/dashboard', label: 'Dashboard', short: 'Home', icon: 'dashboard' },
-
-  { href: '/expenses', label: 'Transactions', short: 'Ledger', icon: 'ledger', group: 'Record' },
-  { href: '/income', label: 'Income', short: 'Income', icon: 'cash' },
-  { href: '/people', label: 'People', short: 'People', icon: 'people' },
-
-  { href: '/analytics/month', label: 'This month', short: 'Month', icon: 'analytics', group: 'Understand' },
-  { href: '/goals', label: 'Goals', short: 'Goals', icon: 'target' },
-];
 
 /*
  * Five slots, eight destinations. Monthly and Lifetime fold into one Insights
@@ -85,7 +73,6 @@ export const useShell = () => useContext(Ctx);
 export function AppShell({ children }: { children: ReactNode }) {
   const user = useCurrentUser();
   const pathname = usePathname();
-  const router = useRouter();
   const [addOpen, setAddOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | undefined>();
   const [goalTarget, setGoalTarget] = useState<{ id: string; name: string; withdraw?: boolean; savedMinor?: number } | undefined>();

@@ -184,8 +184,6 @@ export function HomeOrb({ metrics, initial = 0 }: { metrics: OrbMetric[]; initia
     setPoint(Math.round(f * (n - 1)));
   };
 
-  const k = metrics.length;
-
   return (
     <div className="ho" role="group" aria-label="Your money at a glance">
       <span className="ho-glow" aria-hidden />

@@ -8,7 +8,6 @@ import { fullDayLabel, targetLabel } from '@/lib/dates';
 import { formatINR } from '@/lib/money';
 import type { Fund } from '@/lib/funds';
 import type { Transaction } from '@/lib/transactions';
-import { CategoryIcon } from './icons';
 import { Logo } from './logo';
 import { Collapse, CountMoney } from './motion';
 
