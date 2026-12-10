@@ -425,7 +425,7 @@ function QuickAddPanel() {
     <Panel title="Quick add from iPhone" index={4} compact>
       <div className="px-5 pb-5 space-y-3">
         <p className="muted text-[13px] leading-relaxed">
-          A personal key for an iOS Shortcut: type an amount, pick a category, and it lands here. It can only add expenses and read category names.
+          A personal key for an iOS Shortcut: type an amount, pick a category, and it lands here. It can only add expenses and read the names of your categories and people.
         </p>
         {token && (
           <div className="rounded-xl p-3" style={{ background: 'var(--surface-2)' }}>

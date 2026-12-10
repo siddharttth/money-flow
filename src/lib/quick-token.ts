@@ -6,7 +6,7 @@ import { ApiError } from '@/lib/api';
 
 /**
  * A personal token for the iOS Shortcut. Shown once when made; only its hash is kept, so a
- * database leak does not leak it. It opens exactly two doors — list categories, add an expense —
+ * database leak does not leak it. It opens exactly two doors — list category and people names, add an expense —
  * and making a new one (or removing it) kills the old at once.
  */
 export const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');

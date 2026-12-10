@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '@/db';
-import { categories } from '@/db/schema';
+import { categories, people } from '@/db/schema';
 import { ApiError, parseBody, toErrorResponse } from '@/lib/api';
 import { createExpense } from '@/lib/expenses';
 import { userFromToken } from '@/lib/quick-token';
@@ -14,6 +14,8 @@ const body = z.object({
   category: z.string().trim().min(1),
   note: z.string().trim().max(500).optional().nullable(),
   date: z.string().optional(),
+  /* Names picked in the Shortcut: a list, or the same list flattened into lines. None = just you. */
+  people: z.union([z.string(), z.array(z.string())]).optional().nullable(),
 });
 
 /** Today in India, whatever timezone the server runs in. */
@@ -32,16 +34,32 @@ export async function POST(req: Request) {
       .limit(1);
     if (!cat) throw new ApiError(422, `No category called "${input.category}"`);
 
+    const wanted = [input.people ?? []].flat().flatMap((v) => v.split(/[\n,]/)).map((v) => v.trim()).filter(Boolean);
+    let tagged: { id: string; name: string; isSelf: boolean }[] = [];
+    if (wanted.length) {
+      const all = await db
+        .select({ id: people.id, name: people.name, isSelf: people.isSelf })
+        .from(people)
+        .where(and(eq(people.userId, u.id), eq(people.isActive, true)));
+      tagged = wanted.map((w) => {
+        const hit = all.find((p) => p.name.toLowerCase() === w.toLowerCase()) ?? (w.toLowerCase() === 'me' ? all.find((p) => p.isSelf) : undefined);
+        if (!hit) throw new ApiError(422, `Nobody called "${w}"`);
+        return hit;
+      });
+    }
+
     await createExpense(u.id, {
       amount: input.amount,
       categoryId: cat.id,
       expenseDate: input.date && /^\d{4}-\d{2}-\d{2}$/.test(input.date) ? input.date : today(),
       note: input.note || null,
-      personIds: [],
+      personIds: tagged.map((p) => p.id),
     } as never);
 
     const shown = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(input.amount);
-    return Response.json({ message: `Logged ₹${shown} · ${cat.name}` }, { status: 201 });
+    const others = tagged.filter((p) => !p.isSelf).map((p) => p.name);
+    const withWho = others.length ? ` · ${tagged.some((p) => p.isSelf) ? 'with' : 'on'} ${others.join(', ')}` : '';
+    return Response.json({ message: `Logged ₹${shown} · ${cat.name}${withWho}` }, { status: 201 });
   } catch (e) {
     return toErrorResponse(e);
   }
