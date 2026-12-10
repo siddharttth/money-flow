@@ -79,24 +79,26 @@ export default function DashboardPage() {
   const avg = (minor: number) => (months > 0 ? `avg ${formatINR(Math.round(minor / months), { compact: true })}/mo` : undefined);
   const lifeNote = months ? `across ${months} ${months === 1 ? 'month' : 'months'}` : 'since you started';
   /*
-   * CASH IN HAND, TO SPEND — what is free right now:
+   * THE FIVE FIGURES
    *
-   *     everything earned
-   *       − spent − invested − put in goals − lent to friends and not yet returned
+   *     earned    all income
+   *     invested  money in investment categories, goals not counted (they are their own thing)
+   *     spent     everything spent + invested
+   *     saved     earned − spent
+   *     cash      earned − spent − lent and not returned + borrowed and not repaid − in goals
    *
-   * Borrowed money does not count: it came in, but it is not yours to spend, so it is left out
-   * of what you have. Goal deposits are inside "invested" in the books; anything taken back
-   * out of a goal is added back, so what stays subtracted is what is in the goals now.
-   *
-   * TOTAL SAVED — what you have put aside, in three parts: what is in your goals, that free
-   * cash, and what friends will give back.
+   * A goal deposit is booked as an investment, so it is taken out of "invested" here and
+   * counted once, as what is in the goals now (deposits less anything taken back out).
    */
   const goalsMinor = (funds.data?.items ?? []).reduce((t, f) => t + f.savedMinor, 0);
-  const takenOutMinor = (funds.data?.items ?? []).reduce((t, f) => t + f.withdrawnMinor, 0);
   const lentMinor = peers.data?.owedToMeMinor ?? 0;
-  const handMinor = life.data ? life.data.inMinor - life.data.outMinor - life.data.investedMinor + takenOutMinor - lentMinor : 0;
-  const savedMinor = goalsMinor + handMinor + lentMinor;
-  const parts = `${formatINR(goalsMinor, { compact: true })} in goals · ${formatINR(handMinor, { compact: true })} to spend · ${formatINR(lentMinor, { compact: true })} with friends`;
+  const borrowedMinor = peers.data?.owedByMeMinor ?? 0;
+  const investedMinor = life.data ? life.data.investedMinor - life.data.goalMinor : 0;
+  const spentMinor = life.data ? life.data.outMinor + investedMinor : 0;
+  const savedMinor = life.data ? life.data.inMinor - spentMinor : 0;
+  const handMinor = life.data ? savedMinor - lentMinor + borrowedMinor - goalsMinor : 0;
+  const money = (minor: number) => `${minor < 0 ? '−' : ''}${formatINR(Math.abs(minor), { compact: true })}`;
+  const parts = `${money(goalsMinor)} in goals · ${money(handMinor)} in hand · ${money(lentMinor)} with friends${borrowedMinor ? ` · less ${money(borrowedMinor)} borrowed` : ''}`;
 
   const metrics = useMemo<OrbMetric[]>(() => {
     const last12 = rows.slice(-12);
@@ -119,46 +121,46 @@ export default function DashboardPage() {
       {
         key: 'spent',
         label: 'Total spent',
-        sub: L ? pct(L.outMinor, 'everything earned') : lifeNote,
-        valueMinor: L?.outMinor ?? 0,
-        series: last12.map((r) => r.outMinor),
+        sub: L ? `${money(L.outMinor)} spending + ${money(investedMinor)} invested` : lifeNote,
+        valueMinor: spentMinor,
+        series: last12.map((r) => r.outMinor + r.investedMinor - r.goalMinor),
         labels: names,
-        chip: L ? avg(L.outMinor) : undefined,
+        chip: L ? avg(spentMinor) : undefined,
         glyph: GLYPH.spent,
-      },
-      {
-        key: 'saved',
-        label: 'Total saved',
-        sub: parts,
-        valueMinor: savedMinor,
-        series: last12.map((r) => r.savedMinor),
-        labels: names,
-        chip: L ? avg(savedMinor) : undefined,
-        glyph: GLYPH.saved,
-      },
-      {
-        key: 'invested',
-        label: 'Total invested',
-        sub: L ? pct(L.investedMinor, 'everything earned') : lifeNote,
-        valueMinor: L?.investedMinor ?? 0,
-        series: last12.map((r) => r.investedMinor),
-        labels: names,
-        chip: L ? avg(L.investedMinor) : undefined,
-        glyph: GLYPH.invested,
       },
       {
         key: 'hand',
         label: 'Cash in hand',
         sub: 'free to spend, after spending, investing, goals and lending',
         valueMinor: handMinor,
-        series: last12.map((r) => r.savedMinor - r.investedMinor),
+        series: last12.map((r) => r.inMinor - r.outMinor - r.investedMinor),
         labels: names,
         chip: L ? avg(handMinor) : undefined,
         glyph: GLYPH.hand,
       },
+      {
+        key: 'invested',
+        label: 'Total invested',
+        sub: L ? pct(investedMinor, 'everything earned') : lifeNote,
+        valueMinor: investedMinor,
+        series: last12.map((r) => r.investedMinor - r.goalMinor),
+        labels: names,
+        chip: L ? avg(investedMinor) : undefined,
+        glyph: GLYPH.invested,
+      },
+      {
+        key: 'saved',
+        label: 'Total saved',
+        sub: parts,
+        valueMinor: savedMinor,
+        series: last12.map((r) => r.inMinor - r.outMinor - r.investedMinor + r.goalMinor),
+        labels: names,
+        chip: L ? avg(savedMinor) : undefined,
+        glyph: GLYPH.saved,
+      },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lifeNote/avg derive from life.data and months
-  }, [rows, life.data, months, handMinor, savedMinor, parts]);
+  }, [rows, life.data, months, handMinor, savedMinor, spentMinor, investedMinor, parts]);
 
   /* ----- the lifetime, in five cards ----- */
   const cards = useMemo<StatCard[]>(() => {
@@ -182,12 +184,12 @@ export default function DashboardPage() {
     const hand = handMinor;
     return [
       { key: 'in', label: 'Earned', glyph: GLYPH.earned, amountMinor: L.inMinor, chip: { text: `${months} ${months === 1 ? 'month' : 'months'}`, tone: 'quiet' }, note: since, sub: per(L.inMinor) },
-      mk('out', 'Spent', GLYPH.spent, L.outMinor, 'quiet'),
+      mk('out', 'Spent', GLYPH.spent, spentMinor, 'quiet'),
       { ...mk('kept', 'Saved', GLYPH.saved, savedMinor, savedMinor >= 0 ? 'good' : 'bad'), sub: parts },
-      mk('inv', 'Invested', GLYPH.invested, L.investedMinor, 'good'),
+      mk('inv', 'Invested', GLYPH.invested, investedMinor, 'good'),
       mk('hand', 'Cash in hand', GLYPH.hand, hand, hand >= 0 ? 'good' : 'bad'),
     ];
-  }, [life.data, months, handMinor, savedMinor, parts]);
+  }, [life.data, months, handMinor, savedMinor, spentMinor, investedMinor, parts]);
 
   if (life.error) return <ErrorState message={life.error.message} onRetry={() => life.mutate()} />;
 

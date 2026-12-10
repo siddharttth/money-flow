@@ -2711,7 +2711,7 @@ body:has(.auth) { background: var(--paper-0); }
 .hc-chip[data-good]{background:rgba(47,242,180,.18);color:var(--mint-ink)}
 .hc-chip[data-bad]{background:rgba(255,120,120,.2);color:var(--rule-red)}
 .hc-vs{font-size:11.5px;opacity:.65;max-width:9rem}
-.hc-amt{font-size:clamp(1.8rem,7vw,2.3rem);font-weight:650;letter-spacing:-.025em;line-height:1;color:#fff}
+.hc-amt{white-space:nowrap;font-size:clamp(1.8rem,7vw,2.3rem);font-weight:650;letter-spacing:-.025em;line-height:1;color:#fff}
 .hc-sub{font-size:12px;opacity:.6;margin-top:.8rem}
 .hc-dots{display:flex;justify-content:center;gap:.4rem;margin-top:.7rem}
 .hc-dot{width:.45rem;height:.45rem;border-radius:50%;background:var(--border-strong,rgba(128,128,128,.4));transition:background .3s,width .3s}

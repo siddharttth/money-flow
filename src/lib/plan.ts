@@ -316,6 +316,8 @@ export type SavedMonth = {
   inMinor: number;
   outMinor: number;
   investedMinor: number;
+  /** The part of `investedMinor` that went into goals. */
+  goalMinor: number;
   savedMinor: number;
   /** Null in a month with no income to divide by. */
   ratePct: number | null;
@@ -347,6 +349,7 @@ export async function getSavingsHistory(userId: string, months: number): Promise
       income: sql<string>`COALESCE(SUM(${expenses.amountMinor}) FILTER (WHERE ${categories.kind} = 'income'), 0)`,
       spent: sql<string>`COALESCE(SUM(${expenses.amountMinor}) FILTER (WHERE ${categories.kind} NOT IN ('income', 'investment')), 0)`,
       invested: sql<string>`COALESCE(SUM(${expenses.amountMinor}) FILTER (WHERE ${categories.kind} = 'investment'), 0)`,
+      goal: sql<string>`COALESCE(SUM(${expenses.amountMinor}) FILTER (WHERE ${categories.kind} = 'investment' AND ${categories.targetMinor} IS NOT NULL AND ${categories.isActive}), 0)`,
     })
     .from(expenses)
     .innerJoin(categories, sql`${categories.id} = ${expenses.categoryId}`)
@@ -365,6 +368,7 @@ export async function getSavingsHistory(userId: string, months: number): Promise
       inMinor,
       outMinor,
       investedMinor: sumToMinor(r.invested),
+      goalMinor: sumToMinor(r.goal),
       savedMinor,
       ratePct: inMinor > 0 ? (savedMinor / inMinor) * 100 : null,
     };
@@ -372,6 +376,8 @@ export async function getSavingsHistory(userId: string, months: number): Promise
 }
 
 export type LifetimeTally = {
+  /** The part of `investedMinor` that went into goals. */
+  goalMinor: number;
   /** True once any income has ever been recorded. */
   known: boolean;
   inMinor: number;
@@ -417,6 +423,7 @@ export async function getLifetimeTally(userId: string): Promise<LifetimeTally> {
     inMinor,
     outMinor,
     investedMinor,
+    goalMinor: sumToMinor(row?.goal ?? 0),
     savingsMinor: inMinor - outMinor - investedMinor,
     months: Number(row?.months ?? 0),
     firstMonth: row?.first ?? null,
@@ -429,6 +436,7 @@ async function lifetimeFlows(userId: string) {
       income: sql<string>`COALESCE(SUM(${expenses.amountMinor}) FILTER (WHERE ${categories.kind} = 'income'), 0)`,
       spent: sql<string>`COALESCE(SUM(${expenses.amountMinor}) FILTER (WHERE ${categories.kind} NOT IN ('income', 'investment')), 0)`,
       invested: sql<string>`COALESCE(SUM(${expenses.amountMinor}) FILTER (WHERE ${categories.kind} = 'investment'), 0)`,
+      goal: sql<string>`COALESCE(SUM(${expenses.amountMinor}) FILTER (WHERE ${categories.kind} = 'investment' AND ${categories.targetMinor} IS NOT NULL AND ${categories.isActive}), 0)`,
       months: sql<string>`COUNT(DISTINCT to_char(${expenses.expenseDate}, 'YYYY-MM'))`,
       first: sql<string | null>`MIN(to_char(${expenses.expenseDate}, 'YYYY-MM'))`,
     })
