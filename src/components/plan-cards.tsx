@@ -639,6 +639,7 @@ export type LifetimeTallyRow = {
   outMinor: number;
   investedMinor: number;
   goalMinor: number;
+  shareMinor: number;
   savingsMinor: number;
   months: number;
   firstMonth: string | null;

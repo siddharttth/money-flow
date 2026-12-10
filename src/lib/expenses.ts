@@ -272,6 +272,7 @@ export async function createExpense(userId: string, input: CreateExpenseInput): 
         await tx.insert(ledgerEntries).values(
           entries.map((e) => ({
             userId,
+            expenseId: row.id,
             personId: e.personId,
             direction: 'out' as const,
             amountMinor: e.shareMinor,

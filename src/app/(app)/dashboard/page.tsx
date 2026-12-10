@@ -83,7 +83,7 @@ export default function DashboardPage() {
    *
    *     earned    all income
    *     invested  money in investment categories, goals not counted (they are their own thing)
-   *     spent     everything spent + invested
+   *     spent     your own spending (friends' shares of bills left out) + invested
    *     saved     earned − spent
    *     cash      earned − spent − lent and not returned + borrowed and not repaid − in goals
    *
@@ -93,8 +93,10 @@ export default function DashboardPage() {
   const goalsMinor = (funds.data?.items ?? []).reduce((t, f) => t + f.savedMinor, 0);
   const lentMinor = peers.data?.owedToMeMinor ?? 0;
   const borrowedMinor = peers.data?.owedByMeMinor ?? 0;
+  /* What you spent yourself: a friend's share of a bill is money lent, not money spent. */
+  const ownMinor = life.data ? life.data.outMinor - life.data.shareMinor : 0;
   const investedMinor = life.data ? life.data.investedMinor - life.data.goalMinor : 0;
-  const spentMinor = life.data ? life.data.outMinor + investedMinor : 0;
+  const spentMinor = life.data ? ownMinor + investedMinor : 0;
   const savedMinor = life.data ? life.data.inMinor - spentMinor : 0;
   const handMinor = life.data ? savedMinor - lentMinor + borrowedMinor - goalsMinor : 0;
   const money = (minor: number) => `${minor < 0 ? '−' : ''}${formatINR(Math.abs(minor), { compact: true })}`;
@@ -121,7 +123,7 @@ export default function DashboardPage() {
       {
         key: 'spent',
         label: 'Total spent',
-        sub: L ? `${money(L.outMinor)} spending + ${money(investedMinor)} invested` : lifeNote,
+        sub: L ? `${money(ownMinor)} spending + ${money(investedMinor)} invested` : lifeNote,
         valueMinor: spentMinor,
         series: last12.map((r) => r.outMinor + r.investedMinor - r.goalMinor),
         labels: names,

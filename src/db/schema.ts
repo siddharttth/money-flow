@@ -195,6 +195,8 @@ export const ledgerEntries = pgTable('ledger_entries', {
   amountMinor: integer('amount_minor').notNull(), // paise, always positive
   entryDate: date('entry_date').notNull(),
   note: text('note'),
+  /** Set when this entry is someone's share of a bill you paid ("They owe me their share"). */
+  expenseId: uuid('expense_id').references(() => expenses.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
