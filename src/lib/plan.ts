@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { categories, expenses, ledgerEntries } from '@/db/schema';
+import { categories, expenses } from '@/db/schema';
 import { sumToMinor } from './money';
 import { getTotal } from './analytics';
 import { getFunds, requiredSavingsMinor, type Fund } from './funds';
@@ -376,8 +376,6 @@ export async function getSavingsHistory(userId: string, months: number): Promise
 }
 
 export type LifetimeTally = {
-  /** The part of `outMinor` that was other people's share of a bill, recorded as owed to you. */
-  shareMinor: number;
   /** The part of `investedMinor` that went into goals. */
   goalMinor: number;
   /** True once any income has ever been recorded. */
@@ -414,7 +412,7 @@ export type LifetimeTally = {
  * this is one query rather than one per month.
  */
 export async function getLifetimeTally(userId: string): Promise<LifetimeTally> {
-  const [row, shares] = await Promise.all([lifetimeFlows(userId), lentShares(userId)]);
+  const row = await lifetimeFlows(userId);
 
   const inMinor = sumToMinor(row?.income ?? 0);
   const outMinor = sumToMinor(row?.spent ?? 0);
@@ -426,25 +424,10 @@ export async function getLifetimeTally(userId: string): Promise<LifetimeTally> {
     outMinor,
     investedMinor,
     goalMinor: sumToMinor(row?.goal ?? 0),
-    shareMinor: shares,
     savingsMinor: inMinor - outMinor - investedMinor,
     months: Number(row?.months ?? 0),
     firstMonth: row?.first ?? null,
   };
-}
-
-/**
- * Other people's shares of bills you paid, where both the bill and the debt still stand. The
- * bill is booked in full as spending and the share again as money lent, so whoever adds the two
- * up has to take these out of one of them.
- */
-async function lentShares(userId: string): Promise<number> {
-  const [row] = await db
-    .select({ total: sql<string>`COALESCE(SUM(${ledgerEntries.amountMinor}), 0)` })
-    .from(ledgerEntries)
-    .innerJoin(expenses, sql`${expenses.id} = ${ledgerEntries.expenseId}`)
-    .where(sql`${ledgerEntries.userId} = ${userId} AND ${ledgerEntries.direction} = 'out' AND ${ledgerEntries.deletedAt} IS NULL AND ${expenses.deletedAt} IS NULL`);
-  return sumToMinor(row?.total ?? 0);
 }
 
 async function lifetimeFlows(userId: string) {

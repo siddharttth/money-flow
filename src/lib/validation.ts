@@ -30,8 +30,6 @@ export const createExpenseSchema = z.object({
   note: z.string().trim().max(500).optional().nullable(),
   personIds: z.array(z.string().uuid()).max(20).optional().default([]),
   paymentMethod: z.string().trim().max(32).optional().nullable(),
-  /** Also record each other participant's share as money they owe you. */
-  lendShares: z.boolean().optional(),
 });
 
 export const updateExpenseSchema = z.object({

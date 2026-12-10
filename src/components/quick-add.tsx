@@ -101,7 +101,6 @@ export function QuickAdd({
   const [personIds, setPersonIds] = useState<string[]>([]);
   const [personTouched, setPersonTouched] = useState(false);
   const [multi, setMulti] = useState(false);
-  const [lendShares, setLendShares] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recents, setRecents] = useState<Recents>({ categories: [], people: [] });
@@ -166,7 +165,6 @@ export function QuickAdd({
       setPersonIds([]);
       setPersonTouched(false);
       setMulti(false);
-      setLendShares(false);
       setError(null);
     }
     go('details');
@@ -181,9 +179,6 @@ export function QuickAdd({
     });
   }
 
-  const others = personIds.filter((id) => !everyone.find((p) => p.id === id)?.isSelf);
-  const othersShareMinor =
-    personIds.length > 1 ? Math.round(minor * (others.length / personIds.length)) : 0;
 
   const detailsOk =
     kind === 'expense' || kind === 'income' ? !!categoryId : kind ? personIds.length === 1 : false;
@@ -213,7 +208,6 @@ export function QuickAdd({
           expenseDate: entryDate,
           note: note.trim() || null,
           personIds: [],
-          lendShares: false,
         });
         pushRecent('categories', goal.id);
       }
@@ -257,7 +251,6 @@ export function QuickAdd({
           expenseDate: entryDate,
           note: note.trim() || null,
           personIds: kind === 'income' ? [] : personIds,
-          lendShares: kind === 'expense' && lendShares && others.length > 0 && personIds.length > 1,
         });
         pushRecent('categories', categoryId);
         if (kind === 'expense') personIds.forEach((id) => pushRecent('people', id));
@@ -296,7 +289,6 @@ export function QuickAdd({
     setPersonIds([]);
     setPersonTouched(false);
     setMulti(false);
-    setLendShares(false);
     setSummary(null);
     go('amount', 'back');
     window.setTimeout(() => amountRef.current?.focus(), 60);
@@ -574,12 +566,6 @@ export function QuickAdd({
                       One {formatINR(minor)} expense, split {personIds.length} ways — about{' '}
                       {formatINR(Math.round(minor / personIds.length))} each.
                     </p>
-                    {others.length > 0 && (
-                      <button type="button" className="chip mt-2.5" data-selected={lendShares} onClick={() => setLendShares((v) => !v)}>
-                        {lendShares ? '✓' : '＋'} They owe me their share
-                        {lendShares && othersShareMinor > 0 && <span className="num opacity-80">· {formatINR(othersShareMinor)}</span>}
-                      </button>
-                    )}
                   </div>
                 )}
               </div>
